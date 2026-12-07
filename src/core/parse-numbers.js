@@ -218,6 +218,20 @@ export function formatAngle(value, locale = "en") {
   return `${formatNumber(roundDigits(value, 1), locale, 1)}°`;
 }
 
+/** Dot-decimal form for share links. No grouping and no locale marks. */
+export function canonicalNumber(value) {
+  if (!Number.isFinite(value)) return "";
+  return formatFixedTrim(round9(value), 6);
+}
+
+/** Read a canonical share-link number. Returns null when the text is not that form. */
+export function parseCanonical(input) {
+  const raw = String(input ?? "").trim();
+  if (!/^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(raw)) return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
+}
+
 export function formatFixedTrim(value, maxDecimals) {
   if (!Number.isFinite(value)) return "";
   const factor = 10 ** maxDecimals;

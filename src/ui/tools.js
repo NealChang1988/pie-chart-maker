@@ -2,7 +2,7 @@
  * Turn the editable table into chart data, using the shared core math.
  */
 
-import { parseNumber, formatNumber, formatPercent, formatFixedTrim, formatAngle, roundDigits } from "../core/parse-numbers.js";
+import { parseNumber, formatNumber, formatPercent, formatFixedTrim, formatAngle, roundDigits, canonicalNumber, parseCanonical } from "../core/parse-numbers.js";
 import { parseBlock, detectHeader, hadCurrencyOrPercent } from "../core/parse-table.js";
 import { computePie } from "../core/pie.js";
 import { computeBar } from "../core/bar.js";
@@ -810,7 +810,7 @@ export function canonicalSnapshot(tool, state, locale) {
     const raw = String(cell ?? "").trim();
     if (!raw) return "";
     const parsed = parseNumber(raw, locale);
-    return parsed.ok ? String(parsed.value) : raw;
+    return parsed.ok ? canonicalNumber(parsed.value) : raw;
   }));
   snap.rowColors = (state.rowColors || []).slice();
   snap.seriesColors = (state.seriesColors || []).slice();
@@ -827,7 +827,15 @@ function numericColumns(tool, width) {
   return set;
 }
 
-export function applySnapshot(tool, data) {
+function cellFromSnapshot(cell, numeric, locale) {
+  const text = String(cell ?? "");
+  if (!numeric) return text;
+  const value = parseCanonical(text.trim());
+  if (value == null) return text;
+  return formatNumber(value, locale === "de" ? "de" : "en", 6);
+}
+
+export function applySnapshot(tool, data, locale = "en") {
   const next = exampleState(tool);
   next.title = data.title ?? next.title;
   next.subtitle = data.subtitle ?? "";
@@ -844,7 +852,13 @@ export function applySnapshot(tool, data) {
     return next;
   }
   if (Array.isArray(data.headers)) next.headers = data.headers.map((cell) => String(cell ?? ""));
-  if (Array.isArray(data.rows)) next.rows = data.rows.map((row) => (Array.isArray(row) ? row.map((cell) => String(cell ?? "")) : []));
+  if (Array.isArray(data.rows)) {
+    const width = Math.max(next.headers.length, ...data.rows.map((row) => (Array.isArray(row) ? row.length : 0)), 0);
+    const numeric = numericColumns(tool, width);
+    next.rows = data.rows.map((row) => (Array.isArray(row)
+      ? row.map((cell, index) => cellFromSnapshot(cell, numeric.has(index), locale))
+      : []));
+  }
   next.rowColors = Array.isArray(data.rowColors) ? data.rowColors.slice() : next.rows.map(() => null);
   next.seriesColors = Array.isArray(data.seriesColors) ? data.seriesColors.slice() : [];
   return next;

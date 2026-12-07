@@ -77,20 +77,49 @@ header.site {
 
 .langs [aria-current] { font-weight: 700; }
 
-.nav-groups { display: flex; flex-direction: column; gap: 0.15rem; margin-top: 0.25rem; }
-
-.nav-group {
+.site-tools {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0.25rem 0.7rem;
+  gap: 0.55rem;
+  margin-left: auto;
+  flex: 0 0 auto;
 }
 
-.nav-label { font-weight: 700; }
+.site-name { flex: 1 1 auto; min-width: 0; }
 
-.nav-group a { color: var(--ink); text-decoration: none; }
+.menu-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0.2rem 0.65rem;
+  border: 2px solid var(--primary);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
 
-.nav-group a[aria-current="page"] { font-weight: 700; color: var(--primary); }
+.menu-icon { font-size: 1.25rem; line-height: 1; }
+
+.site-menu { padding: 0.2rem 0 0.6rem; }
+
+.menu-group { display: flex; flex-direction: column; }
+
+.menu-label { font-weight: 700; display: block; margin-top: 0.45rem; }
+
+.site-menu a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.site-menu a[aria-current="page"] { font-weight: 700; color: var(--primary); }
 
 main { padding: 1.25rem 0 2.5rem; }
 
@@ -99,7 +128,7 @@ h1 { font-size: 1.75rem; line-height: 1.25; margin: 0 0 0.75rem; }
 @media (max-width: 700px) {
   h1 { font-size: 1.35rem; margin-bottom: 0.4rem; }
   .intro { margin: 0.25rem 0 0.4rem; }
-  .tool-input { padding: 0.45rem; max-height: 17rem; overflow: auto; }
+  .tool-input { padding: 0.45rem; }
 }
 
 h2 { font-size: 1.3rem; line-height: 1.3; margin: 1.5rem 0 0.6rem; }
@@ -239,7 +268,19 @@ table.results th, table.results td { border-bottom: 1px solid var(--line); }
 
 .error { color: var(--error); font-weight: 700; margin: 0.3rem 0; }
 
+.chart-notice {
+  margin: 0 0 0.55rem;
+  padding: 0.55rem 0.7rem;
+  border: 2px solid var(--error);
+  border-radius: 8px;
+  background: #fff6f7;
+  color: var(--error);
+  font-weight: 700;
+}
+
 input.bad { border-color: var(--error); background: #fff6f7; }
+
+table.editor tr.bad-row { background: #fff6f7; }
 
 .note, .empty-panel { margin: 0.35rem 0; color: var(--muted); }
 

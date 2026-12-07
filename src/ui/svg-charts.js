@@ -178,23 +178,51 @@ export function drawPie(host, model) {
     svg.append(text(item.x, item.y, item.label, { anchor: item.anchor, size: 14, family: model.fontFamily }));
   }
 
-  if (legend === "right") {
-    model.slices.forEach((slice, index) => {
-      const y = 36 + index * 26;
-      svg.append(el("rect", { x: 500, y: y - 8, width: 16, height: 16, fill: slice.color, rx: 2 }));
-      svg.append(text(524, y, slice.legend, { anchor: "start", size: 14, family: model.fontFamily }));
-    });
-  } else if (legend === "bottom") {
-    model.slices.forEach((slice, index) => {
-      const col = index % 2;
-      const row = Math.floor(index / 2);
-      const x = 40 + col * 380;
-      const y = 400 + row * 24 * textScale;
-      svg.append(el("rect", { x, y: y - 8, width: 14, height: 14, fill: slice.color }));
-      svg.append(text(x + 20, y, slice.legend, { anchor: "start", size: 14, family: model.fontFamily }));
-    });
+  if (legend === "right" || legend === "bottom") {
+    const slices = model.slices || [];
+    const rowH = 22 * textScale;
+    const sw = 14 * textScale;
+    let maxY = 0;
+    if (legend === "right") {
+      slices.forEach((slice, index) => {
+        const y = 40 + index * rowH;
+        maxY = Math.max(maxY, y);
+        svg.append(el("rect", { x: 500, y: y - sw / 2, width: sw, height: sw, fill: slice.color, rx: 2 }));
+        const label = text(500 + sw + 8, y, slice.legend, { anchor: "start", size: 14, family: model.fontFamily });
+        label.setAttribute("class", "pie-legend");
+        svg.append(label);
+      });
+    } else {
+      const cols = 14 * textScale * 16 > 360 ? 1 : 2;
+      const colW = DRAW_W / cols;
+      const startY = cy + radius + 36;
+      slices.forEach((slice, index) => {
+        const col = index % cols;
+        const row = Math.floor(index / cols);
+        const x = 24 + col * colW;
+        const y = startY + row * rowH;
+        maxY = Math.max(maxY, y);
+        svg.append(el("rect", { x, y: y - sw / 2, width: sw, height: sw, fill: slice.color }));
+        const label = text(x + sw + 8, y, slice.legend, { anchor: "start", size: 14, family: model.fontFamily });
+        label.setAttribute("class", "pie-legend");
+        svg.append(label);
+      });
+    }
+    extendSvg(svg, maxY + rowH * 0.65);
   }
   return svg;
+}
+
+function extendSvg(svg, bottom) {
+  const box = svg.viewBox.baseVal;
+  const head = box.y < 0 ? -box.y : 0;
+  const needed = Math.max(box.height, bottom + head + 8);
+  if (needed <= box.height + 0.5) return;
+  svg.setAttribute("viewBox", `0 ${-head} ${box.width || DRAW_W} ${needed}`);
+  svg.setAttribute("height", String(Math.round(needed)));
+  svg.setAttribute("data-draw-h", String(Math.round(needed)));
+  const bg = svg.querySelector(".chart-bg");
+  if (bg) bg.setAttribute("height", String(needed));
 }
 
 function plotBox(horizontal) {

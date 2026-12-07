@@ -36,7 +36,9 @@ test("paste, errors, word layout, settings, hashes, locales, and csv files", asy
 
     await paste("Ok, 4\nBad, -2");
     let text = await page.evaluate(`document.body.innerText`);
-    assert.match(text, /Pie charts can't show negative numbers\. Row 2 is negative\./);
+    assert.match(text, /1 row was skipped: Row 2 is negative\. Pie charts need positive values\./);
+    assert.equal(await page.evaluate(`document.querySelector(".tool-chart .chart-notice")?.textContent || ""`), text.match(/1 row was skipped:.*positive values\./)[0]);
+    assert.ok(await page.evaluate(`!!document.querySelector("table.editor tr.bad-row")`));
     await paste("Ok, 4\nBad, abc");
     text = await page.evaluate(`document.body.innerText`);
     assert.match(text, /not a number/);
@@ -249,6 +251,42 @@ test("paste, errors, word layout, settings, hashes, locales, and csv files", asy
     await page.evaluate(`document.querySelector("#file-input").dispatchEvent(new Event("change", { bubbles: true }))`);
     await page.waitFor(`document.body.innerText.includes("Tea")`);
     assert.match(await page.evaluate(`document.body.innerText`), /Cake/);
+
+    await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text) => { window.__copied = text; } } });
+    ` });
+    for (const [href, pasted, kept] of [
+      ["/de/", "Miete 1.200,50\nEssen 3,5", /1\.200[\s\S]*3,5/],
+      ["/", "Rent 1,200.5\nFood 3.5", /1,200\.5[\s\S]*3\.5/],
+      ["/ja/", "家賃 1,200.5\n食費 3.5", /1,200\.5[\s\S]*3\.5/],
+    ]) {
+      await page.goto(`${origin}${href}`);
+      await keyboardInsert(pasted);
+      await blurPaste();
+      await sleep(200);
+      await page.evaluate(`document.querySelector("#btn-copy-link").click()`);
+      await page.waitFor(`typeof window.__copied === "string" && window.__copied.includes("#d=")`);
+      const copied = await page.evaluate(`window.__copied`);
+      await page.evaluate(`window.__copied = ""`);
+      await page.goto(copied);
+      await sleep(250);
+      const reopened = await page.evaluate(`document.body.innerText`);
+      assert.match(reopened, kept, href);
+      assert.equal(/keine Zahl|is not a number|数ではありません/.test(reopened), false, href);
+    }
+
+    await page.goto(`${origin}/`);
+    await keyboardInsert("Alpha 40\nBeta 10");
+    await blurPaste();
+    await sleep(200);
+    assert.equal(await page.evaluate(`document.querySelector("#paste-area").getAttribute("autocomplete")`), "off");
+    assert.equal(await page.evaluate(`document.querySelector("input.cell").getAttribute("autocomplete")`), "off");
+    await page.evaluate(`document.querySelector("input.cell").value = "Rent"`);
+    await page.evaluate(`window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))`);
+    await sleep(200);
+    const restored = await editorText();
+    assert.match(restored, /^Alpha\n40\nBeta\n10$/);
+    assert.match(await page.evaluate(`document.querySelector("table.results").innerText`), /Alpha/);
     void port;
   });
   if (run?.skipped) return;

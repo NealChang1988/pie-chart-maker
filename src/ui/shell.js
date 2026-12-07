@@ -90,6 +90,13 @@ function inputEl(attrs) {
     if (key === "class") node.className = value;
     else node.setAttribute(key, value);
   }
+  if (!node.hasAttribute("autocomplete")) node.setAttribute("autocomplete", "off");
+  return node;
+}
+
+function textArea() {
+  const node = document.createElement("textarea");
+  node.setAttribute("autocomplete", "off");
   return node;
 }
 
@@ -118,7 +125,7 @@ export function mount() {
   try { encodedHash = rawHash ? decodeURIComponent(rawHash) : ""; } catch { encodedHash = rawHash; }
   const start = encodedHash ? decodeHash(encodedHash).then((data) => {
     if (!data || data.tool !== tool || data.v !== 1) throw new Error("bad");
-    ui.state = applySnapshot(tool, data);
+    ui.state = applySnapshot(tool, data, locale);
   }).catch(() => {
     ui.linkWarning = t(lang, "badLink");
   }) : Promise.resolve();
@@ -129,7 +136,18 @@ export function mount() {
     renderOutput(ui);
     showLinkWarning(ui);
     ui.hydrating = false;
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted) resync(ui);
+    });
   });
+}
+
+function resync(ui) {
+  renderInputs(ui);
+  renderSettings(ui);
+  renderActions(ui);
+  renderOutput(ui);
+  showLinkWarning(ui);
 }
 
 function readSaved(tool) {
@@ -173,7 +191,7 @@ function renderInputs(ui) {
 
 function renderGrid(ui, root) {
   const { lang } = ui;
-  const paste = document.createElement("textarea");
+  const paste = textArea();
   paste.id = "paste-area";
   paste.rows = 2;
   const pasteLabel = fieldLabel(t(lang, "pasteLabel"), paste);
@@ -310,7 +328,7 @@ function renderWordInputs(ui, root) {
   if (state.mode !== "list") textBtn.setAttribute("aria-pressed", "true");
   else listBtn.setAttribute("aria-pressed", "true");
   modeRow.append(textBtn, listBtn);
-  const paste = document.createElement("textarea");
+  const paste = textArea();
   paste.id = "paste-area";
   paste.rows = 5;
   paste.value = state.mode === "list" ? (state.listText || "") : (state.text || "");
@@ -321,7 +339,7 @@ function renderWordInputs(ui, root) {
 
 function renderVennInputs(ui, root) {
   const { lang, state } = ui;
-  const paste = document.createElement("textarea");
+  const paste = textArea();
   paste.id = "paste-area";
   paste.rows = 2;
   root.append(fieldLabel(t(lang, "pasteLabel"), paste));
@@ -330,7 +348,7 @@ function renderVennInputs(ui, root) {
   (state.sets || []).forEach((set, index) => {
     const name = inputEl({ class: "set-name", type: "text", "data-set": String(index) });
     name.value = set.name || "";
-    const area = document.createElement("textarea");
+    const area = textArea();
     area.className = "set-items";
     area.dataset.set = String(index);
     area.rows = 3;
@@ -397,7 +415,7 @@ function renderSettings(ui) {
   }
   if (tool === "word") {
     root.append(checkField("chk-ignore", t(lang, "ignoreCommon"), state.settings.ignoreCommon));
-    const area = document.createElement("textarea");
+    const area = textArea();
     area.id = "stop-list";
     area.rows = 3;
     area.value = state.settings.stopText || (STOPWORDS[lang] || STOPWORDS.en).join("\n");
@@ -879,7 +897,12 @@ function renderOutput(ui) {
   const heading = document.createElement("p");
   heading.className = "chart-heading";
   heading.textContent = ui.state.title || "";
-  ui.chart.replaceChildren(heading, canvas);
+  const noticeText = skippedLead(view.errors, ui.lang);
+  const notice = document.createElement("p");
+  notice.className = "chart-notice";
+  if (noticeText) notice.textContent = noticeText;
+  else notice.hidden = true;
+  ui.chart.replaceChildren(notice, heading, canvas);
   const cssWidth = canvas.clientWidth || ui.chart.clientWidth || 0;
   if (cssWidth > 0) canvas.dataset.cssWidth = String(cssWidth);
   const drawn = view.draw(canvas);
@@ -902,10 +925,10 @@ function renderOutput(ui) {
   const errors = document.getElementById("errors");
   if (errors) {
     errors.replaceChildren();
-    for (const message of view.errors) {
+    if (noticeText) {
       const p = document.createElement("p");
       p.className = "error";
-      p.textContent = message;
+      p.textContent = noticeText;
       errors.append(p);
     }
   }
@@ -934,6 +957,12 @@ function showLinkWarning(ui) {
   errors.prepend(note);
 }
 
+function skippedLead(errors, lang) {
+  if (!errors || !errors.length) return "";
+  const lead = errors.length === 1 ? t(lang, "skippedLeadOne") : t(lang, "skippedLead", { n: errors.length });
+  return `${lead} ${errors.join(" ")}`;
+}
+
 function markBad(ui) {
   if (ui.tool === "word" || ui.tool === "venn") return;
   ui.input.querySelectorAll("input.cell-num").forEach((node) => {
@@ -945,6 +974,9 @@ function markBad(ui) {
     const parsed = parseNumber(raw, ui.locale);
     const negativePie = ui.tool === "pie" && parsed.ok && parsed.value < 0;
     node.classList.toggle("bad", !parsed.ok || negativePie);
+  });
+  ui.input.querySelectorAll("table.editor tbody tr").forEach((row) => {
+    row.classList.toggle("bad-row", !!row.querySelector("input.bad"));
   });
 }
 
