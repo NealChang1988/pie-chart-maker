@@ -215,6 +215,33 @@ test("every tool page fits a phone and a desktop window", async () => {
       assert.equal(row.aligned, true, href);
       assert.ok(row.scroll <= row.vw + 1, href);
     }
+    for (const [menuWidth, menuHeight] of [[1024, 800], [1280, 800]]) {
+      await page.setViewport(menuWidth, menuHeight);
+      for (const href of ["/", "/scatter-plot-maker/"]) {
+        await page.goto(`${origin}${href}`);
+        const count = await page.evaluate(`document.querySelectorAll(".dropdown-button").length`);
+        assert.equal(count, 2, href);
+        for (let i = 0; i < count; i++) {
+          await page.evaluate(`document.querySelectorAll(".dropdown-button")[${i}].click()`);
+          const box = await page.evaluate(`((index) => {
+            const panel = document.querySelectorAll(".dropdown-panel")[index];
+            const rect = panel.getBoundingClientRect();
+            return {
+              hidden: panel.hidden,
+              left: rect.left,
+              right: rect.right,
+              scroll: document.documentElement.scrollWidth,
+              vw: document.documentElement.clientWidth,
+            };
+          })(${i})`);
+          assert.equal(box.hidden, false, `${href} ${menuWidth} dropdown ${i}`);
+          assert.ok(box.left >= -1, `${href} ${menuWidth} dropdown ${i} left ${box.left}`);
+          assert.ok(box.right <= box.vw + 1, `${href} ${menuWidth} dropdown ${i} right ${box.right} of ${box.vw}`);
+          assert.ok(box.scroll <= box.vw + 1, `${href} ${menuWidth} dropdown ${i} scroll ${box.scroll}`);
+          await page.evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+        }
+      }
+    }
     await page.setViewport(1280, 800);
     await page.goto(`${origin}/`);
     await page.evaluate(`document.querySelector("#btn-clear").click()`);

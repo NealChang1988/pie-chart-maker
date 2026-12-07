@@ -130,6 +130,8 @@ header.site {
 
 .dropdown-panel a { display: flex; }
 
+.dropdown:last-child .dropdown-panel { left: auto; right: 0; }
+
 .desk-inline a[aria-current="page"], .dropdown-panel a[aria-current="page"], .site-menu a[aria-current="page"] {
   font-weight: 700;
   color: var(--primary);
