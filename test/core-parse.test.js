@@ -1,0 +1,144 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseNumber, formatNumber, numberErrorText } from "../src/core/parse-numbers.js";
+import { parseBlock, detectHeader } from "../src/core/parse-table.js";
+import { toCsv, parseCsv } from "../src/core/csv.js";
+import { encodeHash, encodeHashAuto, decodeHash } from "../src/core/hash.js";
+
+test("english and japanese number rules", () => {
+  const cases = [
+    ["1,200", 1200],
+    ["1,200,000", 1200000],
+    ["$1,200", 1200],
+    ["1200 USD", 1200],
+    ["EUR 50", 50],
+    ["45%", 45],
+    ["１２００", 1200],
+    ["45％", 45],
+    ["3,5", 3.5],
+    ["3,25", 3.25],
+    ["1,2345", 1.2345],
+    ["1.200", 1.2],
+    ["-5", -5],
+    ["−5", -5],
+    ["1,200.50", 1200.5],
+  ];
+  for (const locale of ["en", "ja"]) {
+    for (const [input, value] of cases) {
+      const parsed = parseNumber(input, locale);
+      assert.equal(parsed.ok, true, `${locale} ${input}`);
+      assert.equal(parsed.value, value, `${locale} ${input}`);
+    }
+  }
+  assert.equal(parseNumber("$1,200", "en").currency, true);
+  assert.equal(parseNumber("45%", "en").percent, true);
+});
+
+test("german number rules", () => {
+  assert.equal(parseNumber("3,5", "de").value, 3.5);
+  assert.equal(parseNumber("1.200", "de").value, 1200);
+  assert.equal(parseNumber("1.200,50", "de").value, 1200.5);
+  assert.equal(parseNumber("1,200", "de").value, 1.2);
+  assert.equal(parseNumber("-5", "de").value, -5);
+  assert.equal(parseNumber("１２００", "de").value, 1200);
+});
+
+test("rejects text, too many decimals, and huge values", () => {
+  for (const bad of ["abc", "NaN", "Infinity", "1e3", "1E10", "food"]) {
+    const parsed = parseNumber(bad, "en");
+    assert.equal(parsed.ok, false, bad);
+    assert.equal(parsed.reason, "text");
+  }
+  const decimals = parseNumber("1.2345678", "en");
+  assert.equal(decimals.ok, false);
+  assert.equal(decimals.reason, "decimals");
+  assert.match(numberErrorText(decimals, 4), /Row 4: use 6 decimal places at most/);
+  assert.equal(parseNumber("1.234567", "en").ok, true);
+  assert.equal(parseNumber("1000000000000", "en").ok, true);
+  assert.equal(parseNumber("1000000000000", "en").value, 1e12);
+  const huge = parseNumber("1000000000001", "en");
+  assert.equal(huge.ok, false);
+  assert.equal(huge.reason, "range");
+  assert.equal(parseNumber("", "en").reason, "empty");
+  assert.equal(parseNumber("   ", "en").reason, "empty");
+  const text = parseNumber("abc", "en");
+  assert.match(numberErrorText(text, 3, "Value"), /Row 3, Value: "abc" is not a number/);
+});
+
+test("display format keeps exports plain and shows locale punctuation", () => {
+  assert.equal(formatNumber(2000, "en", 2), "2,000");
+  assert.equal(formatNumber(2000, "ja", 2), "2,000");
+  assert.equal(formatNumber(2000, "de", 2), "2.000");
+  assert.equal(formatNumber(70.6, "de", 1), "70,6");
+  assert.equal(formatNumber(1.2, "en", 3), "1.2");
+});
+
+test("line splitter, headers, and empty rows", () => {
+  const tab = parseBlock("A\t1\t2\nB\t3\t4", { multiSeries: true });
+  assert.equal(tab.mode, "tab");
+  assert.deepEqual(tab.rows, [["A", "1", "2"], ["B", "3", "4"]]);
+
+  const csv = parseBlock("Jan, 12\nFeb, 18\nMar, 9", { multiSeries: true, locale: "en" });
+  assert.equal(csv.mode, "csv");
+  assert.equal(csv.rows.length, 3);
+  assert.deepEqual(csv.rows[0], ["Jan", "12"]);
+
+  const semi = parseBlock("Jan;12\nFeb;18", { multiSeries: true });
+  assert.equal(semi.mode, "csv-semi");
+
+  const pie = parseBlock("Rent, 1,200\nNet income 5000\nFood $450", { multiSeries: false });
+  assert.equal(pie.mode, "earliest");
+  assert.deepEqual(pie.rows[0], ["Rent", "1,200"]);
+  assert.deepEqual(pie.rows[1], ["Net income", "5000"]);
+  assert.deepEqual(pie.rows[2], ["Food", "$450"]);
+  assert.equal(parseNumber(pie.rows[0][1], "en").value, 1200);
+  assert.equal(parseNumber(pie.rows[2][1], "en").value, 450);
+
+  const skipped = parseBlock("Food, 1\n\n\nRent, 2\n", { multiSeries: false });
+  assert.equal(skipped.skippedEmpty, 2);
+  assert.equal(skipped.rows.length, 2);
+
+  const headed = parseBlock("Month, Sales\nJan, 12\nFeb, 18", { multiSeries: true });
+  assert.equal(detectHeader(headed.rows, [1], "en"), true);
+  const noHead = parseBlock("Jan, 12\nFeb, 18", { multiSeries: true });
+  assert.equal(detectHeader(noHead.rows, [1], "en"), false);
+
+  const score = parseBlock("Score\n10\n20", { multiSeries: false });
+  assert.equal(detectHeader(score.rows, [0], "en"), true);
+});
+
+test("csv export round trip, BOM, CRLF, and formula guard", () => {
+  const matrix = [
+    ["Name", "Value"],
+    ["Hello, world", 12],
+    ['He said "hi"', 3],
+    ["東京", 7],
+    ["=1+1", 1],
+    [-5, 2],
+  ];
+  const csv = toCsv(matrix);
+  assert.equal(csv.charCodeAt(0), 0xfeff);
+  assert.ok(csv.includes("\r\n"));
+  assert.ok(csv.includes("'=1+1"));
+  const rows = parseCsv(csv);
+  assert.equal(rows[1][0], "Hello, world");
+  assert.equal(rows[2][0], 'He said "hi"');
+  assert.equal(rows[3][0], "東京");
+  assert.equal(rows[4][0], "'=1+1");
+  assert.equal(rows[5][0], "-5");
+  assert.equal(rows[1][1], "12");
+});
+
+test("hash round trip plain and compressed", async () => {
+  const data = { v: 1, tool: "pie", rows: [{ name: "Rent", value: 1200 }] };
+  const plain = encodeHash(data);
+  assert.equal(plain[0], "0");
+  assert.deepEqual(await decodeHash(plain), data);
+  const auto = await encodeHashAuto(data);
+  assert.ok(auto[0] === "0" || auto[0] === "1");
+  assert.deepEqual(await decodeHash(auto), data);
+  const big = { v: 1, note: "rent ".repeat(80), rows: Array.from({ length: 30 }, (_, i) => ({ name: `Row ${i}`, value: i })) };
+  const compressed = await encodeHashAuto(big);
+  assert.equal(compressed[0], "1");
+  assert.deepEqual(await decodeHash(compressed), big);
+});

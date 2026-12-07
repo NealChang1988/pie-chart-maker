@@ -1,0 +1,402 @@
+/**
+ * Build the static site into dist/ (or a temp directory for tests).
+ * SITE_URL and NOINDEX are build-time only.
+ */
+
+import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { PAGES, INFO } from "./content.js";
+import { iconPng, ogImage } from "./png.js";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'";
+
+const COPY = {
+  en: {
+    stay: "Your numbers stay in this browser. Nothing is uploaded.",
+    files: "Files are made in your browser and never uploaded.",
+    settings: "Settings are saved on this device, so you don't have to set them again next time.",
+    feedback: "Send feedback by email",
+    about: "About",
+    privacy: "Privacy",
+    tip: "Tip: add this site to your phone's home screen from your browser menu.",
+    more: "More charts",
+  },
+  de: {
+    stay: "Deine Zahlen bleiben in diesem Browser. Es wird nichts hochgeladen.",
+    files: "Dateien werden in deinem Browser erzeugt und nie hochgeladen.",
+    settings: "Einstellungen werden auf diesem Gerät gespeichert, damit du sie beim nächsten Mal nicht neu setzen musst.",
+    feedback: "Feedback per E-Mail senden",
+    about: "Über diese Seite (English)",
+    privacy: "Datenschutz (English)",
+    tip: "Tipp: Über das Menü deines Browsers kannst du diese Seite zum Home-Bildschirm deines Telefons hinzufügen.",
+    more: "Weitere Diagramme",
+  },
+  ja: {
+    stay: "入力した数字はこのブラウザの中だけにあります。アップロードはされません。",
+    files: "ファイルはこのブラウザの中で作られ、アップロードされません。",
+    settings: "設定はこの端末に保存されるので、次に開いたとき同じ設定のままです。",
+    feedback: "メールでご意見を送る",
+    about: "このサイトについて (English)",
+    privacy: "プライバシー (English)",
+    tip: "ヒント: ブラウザのメニューから、このサイトをスマホのホーム画面に追加できます。",
+    more: "ほかのグラフ",
+  },
+};
+
+const NAV = [
+  {
+    key: "charts",
+    label: { en: "Charts", de: "Diagramme", ja: "グラフ" },
+    items: [
+      { id: "pie", label: { en: "Pie", de: "Kreisdiagramm", ja: "円グラフ" }, path: { en: "/", de: "/de/", ja: "/ja/" } },
+      { id: "bar", label: { en: "Bar", de: "Balkendiagramm", ja: "棒グラフ" }, path: { en: "/bar-graph-maker/", de: "/de/balkendiagramm-erstellen/", ja: "/ja/bar-graph/" } },
+      { id: "line", label: { en: "Line", de: "Liniendiagramm", ja: "折れ線グラフ" }, path: { en: "/line-graph-maker/", ja: "/ja/line-graph/" } },
+      { id: "scatter", label: { en: "Scatter", de: "Streudiagramm", ja: "散布図" }, path: { en: "/scatter-plot-maker/" } },
+      { id: "bubble", label: { en: "Bubble", de: "Blasendiagramm", ja: "バブルチャート" }, path: { en: "/bubble-chart-maker/" } },
+    ],
+  },
+  {
+    key: "stats",
+    label: { en: "Stats & Text", de: "Statistik und Text", ja: "統計と文章" },
+    items: [
+      { id: "box", label: { en: "Box Plot", de: "Boxplot", ja: "箱ひげ図" }, path: { en: "/box-plot-maker/" } },
+      { id: "histogram", label: { en: "Histogram", de: "Histogramm", ja: "ヒストグラム" }, path: { en: "/histogram-maker/" } },
+      { id: "venn", label: { en: "Venn", de: "Venn", ja: "ベン図" }, path: { en: "/venn-diagram-maker/" } },
+      { id: "word", label: { en: "Word Cloud", de: "Wortwolke", ja: "ワードクラウド" }, path: { en: "/word-cloud-generator/", de: "/de/wortwolke-erstellen/", ja: "/ja/word-cloud/" } },
+    ],
+  },
+];
+
+const HOME_MAIN = ["pie", "bar", "line", "word", "scatter", "venn"];
+const HOME_MORE = ["box", "histogram", "bubble"];
+
+export function validateSiteUrl(raw) {
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(`SITE_URL is not a valid URL: ${raw}`);
+  }
+  if (url.username || url.password) throw new Error("SITE_URL must not include credentials");
+  if (url.search || url.hash) throw new Error("SITE_URL must not include a query or hash");
+  if (url.pathname !== "/" && url.pathname !== "") throw new Error("SITE_URL must be an origin with no path");
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("SITE_URL must be http or https");
+  return url.origin;
+}
+
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[ch]));
+}
+
+function abs(origin, href) {
+  if (href === "/") return `${origin}/`;
+  return `${origin}${href}`;
+}
+
+function groupFor(page) {
+  return PAGES.filter((item) => item.group === page.group);
+}
+
+function navHref(item, lang) {
+  if (item.path[lang]) return { href: item.path[lang], english: false, label: item.label[lang] || item.label.en };
+  return { href: item.path.en, english: lang !== "en", label: item.label.en };
+}
+
+function renderNav(lang, currentPath) {
+  const groups = NAV.map((group) => {
+    const links = group.items.map((item) => {
+      const link = navHref(item, lang);
+      const label = link.english ? `${link.label} (English)` : link.label;
+      const current = link.href === currentPath ? ` aria-current="page"` : "";
+      return `<a href="${esc(link.href)}"${current}>${esc(label)}</a>`;
+    }).join("");
+    return `<div class="nav-group"><span class="nav-label">${esc(group.label[lang] || group.label.en)}</span>${links}</div>`;
+  }).join("");
+  return `<nav class="nav-groups" aria-label="${esc(lang === "de" ? "Werkzeuge" : lang === "ja" ? "ツール" : "Tools")}">${groups}</nav>`;
+}
+
+function renderLangs(page) {
+  const members = page.tool ? groupFor(page) : [page];
+  if (members.length < 2) {
+    const code = page.lang === "de" ? "DE" : page.lang === "ja" ? "日本語" : "EN";
+    return `<nav class="langs" aria-label="Language"><span aria-current="true">${code}</span></nav>`;
+  }
+  const order = ["en", "de", "ja"];
+  const links = order.filter((code) => members.some((item) => item.lang === code)).map((code) => {
+    const item = members.find((member) => member.lang === code);
+    const label = code === "ja" ? "日本語" : code.toUpperCase();
+    const current = item.path === page.path ? ` aria-current="true"` : "";
+    return `<a href="${esc(item.path)}" hreflang="${code}" lang="${code}"${current}>${label}</a>`;
+  });
+  return `<nav class="langs" aria-label="Language">${links.join('<span aria-hidden="true">·</span>')}</nav>`;
+}
+
+function findItem(id) {
+  for (const group of NAV) {
+    const item = group.items.find((entry) => entry.id === id);
+    if (item) return item;
+  }
+  return null;
+}
+
+function renderHome(page) {
+  if (!page.home) return "";
+  const lang = page.lang;
+  const copy = COPY[lang];
+  const main = HOME_MAIN.map((id) => findItem(id)).filter(Boolean);
+  const more = HOME_MORE.map((id) => findItem(id)).filter(Boolean);
+  const link = (item) => {
+    const info = navHref(item, lang);
+    const label = info.english ? `${info.label} (English)` : info.label;
+    const current = info.href === page.path ? ` aria-current="page"` : "";
+    return `<li><a href="${esc(info.href)}"${current}>${esc(label)}</a></li>`;
+  };
+  const shownMain = lang === "en" ? main : main.filter((item) => item.path[lang] || HOME_MAIN.includes(item.id)).slice(0, 6);
+  const mainHtml = (lang === "en" ? main : [...main.filter((item) => item.path[lang]), ...main.filter((item) => !item.path[lang])].slice(0, 6)).map(link).join("");
+  const moreHtml = more.map(link).join("");
+  void shownMain;
+  return `<nav class="home-links" aria-label="${esc(copy.more)}"><ul>${mainHtml}</ul><details class="more"><summary>${esc(copy.more)}</summary><ul>${moreHtml}</ul></details></nav>`;
+}
+
+function head(page, origin, noindex) {
+  const copyTitle = page.title;
+  const url = abs(origin, page.path);
+  const image = abs(origin, `/og/${page.tool || "pie"}.png`);
+  const members = page.tool ? groupFor(page) : [{ ...page, lang: page.lang || "en" }];
+  const english = members.find((item) => item.lang === "en") || members[0];
+  const alternates = members.map((item) => `<link rel="alternate" hreflang="${item.lang}" href="${esc(abs(origin, item.path))}">`).join("");
+  const robots = noindex ? `<meta name="robots" content="noindex">` : "";
+  return `<!DOCTYPE html>
+<html lang="${esc(page.lang || "en")}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(copyTitle)}</title>
+<meta name="description" content="${esc(page.description)}">
+<link rel="canonical" href="${esc(url)}">
+${robots}
+<meta property="og:title" content="${esc(copyTitle)}">
+<meta property="og:description" content="${esc(page.description)}">
+<meta property="og:type" content="website">
+<meta property="og:url" content="${esc(url)}">
+<meta property="og:image" content="${esc(image)}">
+<meta name="twitter:card" content="summary_large_image">
+${alternates}
+<link rel="alternate" hreflang="x-default" href="${esc(abs(origin, english.path))}">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/assets/styles.css">
+</head>`;
+}
+
+function footer(lang) {
+  const copy = COPY[lang] || COPY.en;
+  return `<footer class="site"><div class="wrap"><div class="footer-links"><a href="mailto:alan.chang198807@gmail.com">${esc(copy.feedback)}</a><a href="/about">${esc(copy.about)}</a><a href="/privacy">${esc(copy.privacy)}</a></div><p class="tip">${esc(copy.tip)}</p></div></footer>`;
+}
+
+function howIcons(sentences) {
+  const marks = [
+    `<svg class="mark" viewBox="0 0 36 36" aria-hidden="true"><rect x="7" y="8" width="22" height="16" fill="none" stroke="#1F4E5F" stroke-width="2"/><path d="M11 20h14M14 14h8" stroke="#1F4E5F" stroke-width="2"/></svg>`,
+    `<svg class="mark" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="10" fill="none" stroke="#1F4E5F" stroke-width="2"/><path d="M18 12v7l4 3" fill="none" stroke="#9A4F22" stroke-width="2"/></svg>`,
+    `<svg class="mark" viewBox="0 0 36 36" aria-hidden="true"><path d="M10 24V12h10l6 6v6H10z" fill="none" stroke="#1F4E5F" stroke-width="2"/><path d="M20 12v6h6" fill="none" stroke="#1F4E5F" stroke-width="2"/></svg>`,
+  ];
+  return sentences.map((sentence, index) => `<article>${marks[index]}<p>${esc(sentence)}</p></article>`).join("");
+}
+
+function toolHtml(page, origin, noindex) {
+  const copy = COPY[page.lang];
+  const extra = page.extra
+    ? `<p${page.tool === "box" ? ' id="method-note"' : ' class="r2-note"'}>${esc(page.extra)}</p>`
+    : "";
+  const related = page.related.map(([href, label]) => `<li><a href="${esc(href)}">${esc(label)}</a></li>`).join("");
+  const faq = page.faq.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join("");
+  return `${head(page, origin, noindex)}
+<body data-tool="${esc(page.tool)}" data-lang="${esc(page.lang)}" data-locale="${esc(page.locale)}">
+<header class="site"><div class="wrap"><div class="site-bar"><a class="site-name" href="${page.lang === "de" ? "/de/" : page.lang === "ja" ? "/ja/" : "/"}">Chart &amp; Word Cloud Maker</a>${renderLangs(page)}</div>${renderNav(page.lang, page.path)}</div></header>
+<main><div class="wrap">
+<h1>${esc(page.title)}</h1>
+${renderHome(page)}
+<p class="intro">${esc(page.intro)}</p>
+<div class="tool" id="tool">
+<p class="stay">${esc(copy.stay)}</p>
+<p class="limits">${esc(page.limits)}</p>
+<div class="tool-grid">
+<div class="tool-input" id="tool-input"></div>
+<div class="tool-chart" id="tool-chart"></div>
+<div class="tool-actions" id="tool-actions"></div>
+<div class="tool-settings" id="tool-settings"></div>
+<div class="tool-table" id="tool-table"></div>
+</div>
+<div id="errors" aria-live="polite"></div>
+<p id="status" class="status" aria-live="polite"></p>
+${extra}
+<p class="files-note">${esc(copy.files)}</p>
+<p class="settings-note">${esc(copy.settings)}</p>
+</div>
+<h2>${esc(page.howTitle)}</h2>
+<div class="how">${howIcons(page.how)}</div>
+<h2>${esc(page.exampleTitle)}</h2>
+<div class="example-block">
+<figure><figcaption>${esc(page.beforeLabel)}</figcaption><pre>${esc(page.before)}</pre></figure>
+<figure><figcaption>${esc(page.afterLabel)}</figcaption><pre>${esc(page.after)}</pre></figure>
+</div>
+<h2>${esc(page.faqTitle)}</h2>
+<div class="faq">${faq}</div>
+<h2>${esc(page.relatedTitle)}</h2>
+<nav class="related" aria-label="${esc(page.relatedTitle)}"><ul>${related}</ul></nav>
+</div></main>
+${footer(page.lang)}
+<script type="module" src="/assets/ui/boot.js"></script>
+</body>
+</html>`;
+}
+
+function infoHtml(page, origin, noindex, body) {
+  const shell = {
+    ...page,
+    lang: "en",
+    tool: "",
+    group: page.path,
+  };
+  return `${head(shell, origin, noindex)}
+<body data-lang="en" data-locale="en">
+<header class="site"><div class="wrap"><div class="site-bar"><a class="site-name" href="/">Chart &amp; Word Cloud Maker</a>${renderLangs(shell)}</div>${renderNav("en", page.path)}</div></header>
+<main><div class="wrap">
+<h1>${esc(page.title)}</h1>
+${body}
+</div></main>
+${footer("en")}
+</body>
+</html>`;
+}
+
+function aboutBody() {
+  return `<p>Chart &amp; Word Cloud Maker is free. Every chart and word cloud is drawn in your browser.</p>
+<p>A small independent project made this site. The way to get in touch is email.</p>
+<p><a href="mailto:alan.chang198807@gmail.com">Send feedback by email</a></p>`;
+}
+
+function privacyBody() {
+  return `<p>The numbers and text you type, and the files you open, never leave your browser. Nothing is uploaded.</p>
+<p>A share link keeps your data after the # mark. Browsers do not send that part of the address to servers.</p>
+<p>Settings such as palette, font, decimals, and similar display options are kept in this browser's local storage only.</p>
+<p>We set no cookies ourselves.</p>
+<p>The site may show third-party ads (for example Google AdSense) in the future. Those ads would use cookies. This page will be updated before that happens.</p>
+<p>To get in touch, <a href="mailto:alan.chang198807@gmail.com">Send feedback by email</a>.</p>`;
+}
+
+function notFoundHtml(origin, noindex) {
+  const page = {
+    path: "/404",
+    lang: "en",
+    title: "Page not found",
+    description: "That address is not on this site. Go back to the pie chart maker.",
+    tool: "",
+    group: "missing",
+  };
+  return `${head(page, origin, noindex)}
+<body data-lang="en" data-locale="en">
+<header class="site"><div class="wrap"><div class="site-bar"><a class="site-name" href="/">Chart &amp; Word Cloud Maker</a>${renderLangs(page)}</div>${renderNav("en", "/404")}</div></header>
+<main><div class="wrap">
+<h1>Page not found</h1>
+<p>That page is not on this site.</p>
+<p><a href="/">Back to Pie Chart Maker</a></p>
+</div></main>
+${footer("en")}
+</body>
+</html>`;
+}
+
+function sitemap(origin) {
+  const urls = [...PAGES.map((page) => page.path), INFO.about.path, INFO.privacy.path];
+  const byPath = new Map(PAGES.map((page) => [page.path, page]));
+  const body = urls.map((href) => {
+    const page = byPath.get(href);
+    const members = page ? groupFor(page) : [{ lang: "en", path: href }];
+    const english = members.find((item) => item.lang === "en") || members[0];
+    const links = members.map((item) => `    <xhtml:link rel="alternate" hreflang="${item.lang}" href="${abs(origin, item.path)}"/>`).join("\n");
+    return `  <url>\n    <loc>${abs(origin, href)}</loc>\n${links}\n    <xhtml:link rel="alternate" hreflang="x-default" href="${abs(origin, english.path)}"/>\n  </url>`;
+  }).join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${body}\n</urlset>\n`;
+}
+
+function robots(origin, noindex) {
+  if (noindex) return "User-agent: *\nDisallow: /\n";
+  return `User-agent: *\nAllow: /\n\nSitemap: ${origin}/sitemap.xml\n`;
+}
+
+function headers(noindex) {
+  const extra = noindex ? "\n  X-Robots-Tag: noindex" : "";
+  return `/*\n  Content-Security-Policy: ${CSP}\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin${extra}\n`;
+}
+
+function manifest() {
+  return JSON.stringify({
+    name: "Chart & Word Cloud Maker",
+    short_name: "Chart Maker",
+    start_url: "/",
+    display: "standalone",
+    background_color: "#F7F5F1",
+    theme_color: "#1F4E5F",
+    icons: [
+      { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+      { src: "/icons/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+    ],
+  }, null, 2);
+}
+
+const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="#1F4E5F"/><path d="M16 16 L16 3 A13 13 0 0 1 28 20 Z" fill="#D4A84A"/><path d="M16 16 L28 20 A13 13 0 0 1 8 26 Z" fill="#B86A2A"/><path d="M16 16 L8 26 A13 13 0 0 1 16 3 Z" fill="#2F6F4E"/></svg>`;
+
+export async function buildSite({ outDir, siteUrl, noindex = false } = {}) {
+  const origin = validateSiteUrl(siteUrl);
+  const dest = path.resolve(outDir);
+  rmSync(dest, { recursive: true, force: true });
+  mkdirSync(dest, { recursive: true });
+  cpSync(path.join(root, "src/core"), path.join(dest, "assets/core"), { recursive: true });
+  cpSync(path.join(root, "src/ui"), path.join(dest, "assets/ui"), { recursive: true });
+  cpSync(path.join(root, "src/styles.css"), path.join(dest, "assets/styles.css"));
+
+  for (const page of PAGES) {
+    const file = page.path === "/" ? "index.html" : `${page.path.replace(/^\//, "").replace(/\/$/, "")}/index.html`;
+    const full = path.join(dest, file);
+    mkdirSync(path.dirname(full), { recursive: true });
+    writeFileSync(full, toolHtml(page, origin, noindex));
+  }
+  writeFileSync(path.join(dest, "about.html"), infoHtml({ ...INFO.about, lang: "en" }, origin, noindex, aboutBody()));
+  writeFileSync(path.join(dest, "privacy.html"), infoHtml({ ...INFO.privacy, lang: "en" }, origin, noindex, privacyBody()));
+  writeFileSync(path.join(dest, "404.html"), notFoundHtml(origin, noindex));
+  writeFileSync(path.join(dest, "sitemap.xml"), sitemap(origin));
+  writeFileSync(path.join(dest, "robots.txt"), robots(origin, noindex));
+  writeFileSync(path.join(dest, "_headers"), headers(noindex));
+  writeFileSync(path.join(dest, "manifest.webmanifest"), manifest());
+  writeFileSync(path.join(dest, "favicon.svg"), FAVICON_SVG);
+  writeFileSync(path.join(dest, "favicon-32.png"), iconPng(32));
+  writeFileSync(path.join(dest, "apple-touch-icon.png"), iconPng(180));
+  mkdirSync(path.join(dest, "icons"), { recursive: true });
+  writeFileSync(path.join(dest, "icons/icon-192.png"), iconPng(192));
+  writeFileSync(path.join(dest, "icons/icon-512.png"), iconPng(512));
+  writeFileSync(path.join(dest, "icons/icon-maskable-512.png"), iconPng(512, true));
+  mkdirSync(path.join(dest, "og"), { recursive: true });
+  for (const kind of ["pie", "bar", "line", "word", "venn", "scatter", "box", "histogram", "bubble"]) {
+    writeFileSync(path.join(dest, "og", `${kind}.png`), ogImage(kind));
+  }
+  return { outDir: dest, origin, noindex };
+}
+
+function truthy(value) {
+  return value === "1" || value === "true" || value === "TRUE";
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const siteUrl = process.env.SITE_URL || "http://127.0.0.1:8787";
+  if (!process.env.SITE_URL) console.warn("Warning: SITE_URL is not set. Using http://127.0.0.1:8787");
+  await buildSite({ outDir: path.join(root, "dist"), siteUrl, noindex: truthy(process.env.NOINDEX || "") });
+}
