@@ -169,6 +169,32 @@ test("paste, errors, word layout, settings, hashes, locales, and csv files", asy
     assert.match(specific, /1,000,000,000,000/);
     assert.equal(/enter a number like 12/.test(specific), false);
 
+    await page.goto(`${origin}/`);
+    await keyboardInsert("A 1.1234567\nB 2");
+    await blurPaste();
+    await sleep(200);
+    let firstRow = await page.evaluate(`document.querySelector("#errors").innerText`);
+    assert.match(firstRow, /Row 1: use at most 6 decimal places/);
+    assert.match(await editorText(), /^A\n1\.1234567\nB\n2$/);
+    await page.goto(`${origin}/`);
+    await keyboardInsert("A 2000000000000\nB 2");
+    await blurPaste();
+    await sleep(200);
+    firstRow = await page.evaluate(`document.querySelector("#errors").innerText`);
+    assert.match(firstRow, /too large/);
+    assert.match(firstRow, /1,000,000,000,000/);
+    assert.equal(/enter a number like 12/.test(firstRow), false);
+    assert.match(await editorText(), /^A\n2000000000000\nB\n2$/);
+
+    await page.goto(`${origin}/`);
+    await keyboardInsert("Name Value\nA 5\nB 2");
+    await blurPaste();
+    await sleep(200);
+    const headed = await page.evaluate(`document.body.innerText`);
+    assert.match(headed, /Using the first row as headers/);
+    assert.equal(/enter a number like 12/.test(headed), false);
+    assert.match(await editorText(), /^A\n5\nB\n2$/);
+
     const localTitles = {
       "/de/": "Ausgaben im Monat",
       "/ja/": "今月の支出",

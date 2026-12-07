@@ -48,12 +48,29 @@ function splitEarliest(line, locale) {
 }
 
 function numericWhitespace(lines, locale) {
+  const rows = whitespaceTable(lines);
+  if (!rows) return null;
+  if (!rows.every((row) => row.every((cell) => parseNumber(cell, locale).ok))) return null;
+  return rows;
+}
+
+function whitespaceTable(lines) {
   const rows = lines.map((line) => line.trim().split(/\s+/));
   if (!rows.length) return null;
   const width = rows[0].length;
   if (width < 2) return null;
   if (!rows.every((row) => row.length === width)) return null;
-  if (!rows.every((row) => row.every((cell) => parseNumber(cell, locale).ok))) return null;
+  return rows;
+}
+
+/** Space-separated rows whose first line is labels, such as "Name Value". */
+function headerWhitespace(lines, locale) {
+  if (lines.some((line) => /[,;:]/.test(line))) return null;
+  const rows = whitespaceTable(lines);
+  if (!rows) return null;
+  const valueCols = [];
+  for (let i = 1; i < rows[0].length; i++) valueCols.push(i);
+  if (!detectHeader(rows, valueCols, locale)) return null;
   return rows;
 }
 
@@ -95,6 +112,9 @@ export function parseBlock(text, options = {}) {
     if (spaced) return { rows: spaced, skippedEmpty, mode: "space" };
   }
 
+  const headed = headerWhitespace(lines, locale);
+  if (headed) return { rows: headed, skippedEmpty, mode: "space-header" };
+
   return {
     rows: lines.map((line) => splitEarliest(line, locale)),
     skippedEmpty,
@@ -102,9 +122,14 @@ export function parseBlock(text, options = {}) {
   };
 }
 
+function countsAsNumber(parsed) {
+  return parsed.ok || parsed.reason === "decimals" || parsed.reason === "range";
+}
+
 /**
- * The first row is a header when its value cells are not numbers and a later
- * row has a number in one of those columns.
+ * The first row is a header when its value cells are not numbers at all and a
+ * later row has a number in one of those columns. Too many decimal places or
+ * a value past the size limit is still a number, so that row stays as data.
  */
 export function detectHeader(rows, valueColumns, locale = "en") {
   if (!rows || rows.length < 2) return false;
@@ -117,7 +142,7 @@ export function detectHeader(rows, valueColumns, locale = "en") {
     const head = (first[col] ?? "").trim();
     if (head) {
       const parsed = parseNumber(head, loc);
-      if (parsed.ok) return false;
+      if (countsAsNumber(parsed)) return false;
       sawText = true;
     }
     if (rest.some((row) => {

@@ -121,6 +121,22 @@ test("line splitter, headers, and empty rows", () => {
 
   const score = parseBlock("Score\n10\n20", { multiSeries: false });
   assert.equal(detectHeader(score.rows, [0], "en"), true);
+
+  const decimals = parseBlock("A 1.1234567\nB 2", { multiSeries: false });
+  assert.deepEqual(decimals.rows, [["A", "1.1234567"], ["B", "2"]]);
+  assert.equal(detectHeader(decimals.rows, [1], "en"), false);
+  const huge = parseBlock("A 2000000000000\nB 2", { multiSeries: false });
+  assert.deepEqual(huge.rows, [["A", "2000000000000"], ["B", "2"]]);
+  assert.equal(detectHeader(huge.rows, [1], "en"), false);
+
+  const spacedHead = parseBlock("Name Value\nA 5\nB 2", { multiSeries: false });
+  assert.equal(spacedHead.mode, "space-header");
+  assert.deepEqual(spacedHead.rows, [["Name", "Value"], ["A", "5"], ["B", "2"]]);
+  assert.equal(detectHeader(spacedHead.rows, [1], "en"), true);
+  assert.deepEqual(parseBlock("Net income 5000\nFood 450", { multiSeries: false }).rows, [
+    ["Net income", "5000"],
+    ["Food", "450"],
+  ]);
 });
 
 test("csv export round trip, BOM, CRLF, and formula guard", () => {
