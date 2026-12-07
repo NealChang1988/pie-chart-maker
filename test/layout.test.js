@@ -58,20 +58,20 @@ test("every tool page fits a phone and a desktop window", async () => {
             total: !!document.querySelector("table.results .total-row"),
             drawn: document.querySelectorAll(${JSON.stringify(expectDrawn(pathname)[0])}).length,
             menu: (() => {
+              const shown = (el) => !!(el && el.getClientRects().length);
               const btn = document.querySelector(".menu-button");
-              const menu = document.querySelector("#site-menu");
               const input = document.querySelector("#tool-input");
               const inputStyle = input ? getComputedStyle(input) : null;
               return {
                 label: btn ? btn.getAttribute("aria-label") || "" : "",
                 word: btn?.querySelector(".menu-word")?.textContent || "",
                 icon: btn?.querySelector(".menu-icon")?.textContent || "",
-                expanded: btn?.getAttribute("aria-expanded") || "",
-                hidden: menu ? menu.hidden : true,
+                menuShown: shown(btn),
+                dropdowns: [...document.querySelectorAll(".dropdown-button")].filter(shown).map((el) => el.textContent.trim()),
+                inline: [...document.querySelectorAll(".desk-inline a")].filter(shown).map((el) => el.textContent.trim()),
                 groups: [...document.querySelectorAll("#site-menu .menu-label")].map((el) => el.textContent),
-                links: document.querySelectorAll("#site-menu a").length,
-                barTools: [...document.querySelectorAll(".site-bar a")].filter((a) => !a.classList.contains("site-name") && !a.closest(".langs")).length,
-                langs: !!document.querySelector(".site-tools .langs"),
+                overlayHidden: document.querySelector(".menu-overlay")?.hidden ?? true,
+                langs: shown(document.querySelector(".site-tools .langs")),
                 homeList: !!document.querySelector(".home-links"),
                 inputMax: inputStyle ? inputStyle.maxHeight : "none",
                 inputOverflow: inputStyle ? inputStyle.overflowY : "visible",
@@ -107,49 +107,138 @@ test("every tool page fits a phone and a desktop window", async () => {
         }
         assert.deepEqual(page.errors, [], `${pathname} ${page.errors.join(" | ")}`);
         const menu = info.menu;
-        assert.equal(menu.homeList, false, pathname);
-        assert.equal(menu.barTools, 0, pathname);
-        assert.equal(menu.langs, true, pathname);
-        assert.match(menu.word, /^(Menu|Menü|メニュー)$/, pathname);
-        assert.equal(menu.label, menu.word, pathname);
-        assert.equal(menu.icon, "☰", pathname);
-        assert.equal(menu.hidden, true, pathname);
-        assert.equal(menu.expanded, "false", pathname);
         const lang = pathname.startsWith("/de") ? "de" : pathname.startsWith("/ja") ? "ja" : "en";
-        if (lang === "en") {
-          assert.equal(menu.links, 9, pathname);
-          assert.deepEqual(menu.groups, ["Charts", "Stats & Text"]);
-        } else if (lang === "de") {
-          assert.deepEqual(menu.groups, ["Diagramme", "Statistik und Text"]);
-          assert.equal(menu.links, 3, pathname);
-        } else {
-          assert.deepEqual(menu.groups, ["グラフ", "統計と文章"]);
-          assert.equal(menu.links, 4, pathname);
-        }
+        assert.equal(menu.homeList, false, pathname);
+        assert.equal(menu.langs, true, pathname);
+        assert.equal(menu.overlayHidden, true, pathname);
         assert.equal(menu.inputMax, "none", `${pathname} max-height ${menu.inputMax}`);
         assert.equal(menu.inputScrolls, false, pathname);
         assert.ok(menu.inputOverflow === "visible" || menu.inputOverflow === "clip", `${pathname} ${menu.inputOverflow}`);
         if (width === 375) {
+          assert.equal(menu.menuShown, true, pathname);
+          assert.match(menu.word, /^(Menu|Menü|メニュー)$/, pathname);
+          assert.equal(menu.label, menu.word, pathname);
+          assert.equal(menu.icon, "☰", pathname);
+          assert.deepEqual(menu.dropdowns, [], pathname);
+          assert.deepEqual(menu.inline, [], pathname);
+          if (lang === "en") assert.deepEqual(menu.groups, ["Charts", "Stats & Text"]);
+          const beforeTop = await page.evaluate(`document.querySelector("main").getBoundingClientRect().top`);
           await page.evaluate(`document.querySelector(".menu-button").click()`);
           const opened = await page.evaluate(`(() => {
-            const panel = document.querySelector("#site-menu");
-            const links = [...panel.querySelectorAll("a")].filter((el) => el.getClientRects().length);
+            const overlay = document.querySelector(".menu-overlay");
+            const links = [...document.querySelectorAll("#site-menu a")].filter((el) => el.getClientRects().length);
             return {
-              hidden: panel.hidden,
+              hidden: overlay.hidden,
               expanded: document.querySelector(".menu-button").getAttribute("aria-expanded"),
+              mainTop: document.querySelector("main").getBoundingClientRect().top,
               short: links.filter((el) => el.getBoundingClientRect().height < 43.5).map((el) => el.textContent),
+              closeShort: document.querySelector(".menu-close").getBoundingClientRect().height < 43.5,
               scroll: document.documentElement.scrollWidth,
               vw: document.documentElement.clientWidth,
               other: links.some((el) => !el.getAttribute("aria-current")),
+              closeText: document.querySelector(".menu-close").textContent,
             };
           })()`);
           assert.equal(opened.hidden, false, pathname);
           assert.equal(opened.expanded, "true", pathname);
+          assert.equal(opened.mainTop, beforeTop, pathname);
           assert.equal(opened.other, true, pathname);
+          assert.equal(opened.closeShort, false, pathname);
+          assert.equal(opened.closeText.includes("×"), true, pathname);
           assert.deepEqual(opened.short, [], `${pathname} ${opened.short}`);
           assert.ok(opened.scroll <= opened.vw + 1, `${pathname} menu scroll ${opened.scroll}`);
           await page.evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
-          assert.equal(await page.evaluate(`document.querySelector("#site-menu").hidden`), true, pathname);
+          assert.equal(await page.evaluate(`document.querySelector(".menu-overlay").hidden`), true, pathname);
+        } else {
+          assert.equal(menu.menuShown, false, pathname);
+          if (lang === "en") {
+            assert.deepEqual(menu.dropdowns, ["Charts ▾", "Stats & Text ▾"], pathname);
+            assert.deepEqual(menu.inline, [], pathname);
+          } else if (lang === "de") {
+            assert.deepEqual(menu.dropdowns, [], pathname);
+            assert.deepEqual(menu.inline, ["Kreisdiagramm", "Balkendiagramm", "Wortwolke"], pathname);
+          } else {
+            assert.deepEqual(menu.dropdowns, [], pathname);
+            assert.equal(menu.inline.length, 4, pathname);
+          }
+        }
+      }
+    }
+    await page.setViewport(375, 812);
+    await page.goto(`${origin}/`);
+    const phoneTop = await page.evaluate(`document.querySelector("main").getBoundingClientRect().top`);
+    await page.evaluate(`document.querySelector(".menu-button").click()`);
+    await page.evaluate(`document.querySelector(".menu-overlay").dispatchEvent(new MouseEvent("click", { bubbles: true }))`);
+    assert.equal(await page.evaluate(`document.querySelector(".menu-overlay").hidden`), true);
+    await page.evaluate(`document.querySelector(".menu-button").click()`);
+    await page.evaluate(`document.querySelector(".menu-close").click()`);
+    assert.equal(await page.evaluate(`document.querySelector(".menu-overlay").hidden`), true);
+    assert.equal(await page.evaluate(`document.querySelector("main").getBoundingClientRect().top`), phoneTop);
+    await page.setViewport(1280, 800);
+    await page.goto(`${origin}/`);
+    const deskTop = await page.evaluate(`document.querySelector("main").getBoundingClientRect().top`);
+    await page.evaluate(`document.querySelector(".dropdown-button").click()`);
+    const drop = await page.evaluate(`(() => {
+      const panel = document.querySelector(".dropdown-panel");
+      const links = [...panel.querySelectorAll("a")].filter((el) => el.getClientRects().length);
+      return {
+        open: document.querySelector(".dropdown-button").getAttribute("aria-expanded"),
+        hidden: panel.hidden,
+        mainTop: document.querySelector("main").getBoundingClientRect().top,
+        short: links.filter((el) => el.getBoundingClientRect().height < 43.5).length,
+        scroll: document.documentElement.scrollWidth,
+        vw: document.documentElement.clientWidth,
+      };
+    })()`);
+    assert.equal(drop.open, "true");
+    assert.equal(drop.hidden, false);
+    assert.equal(drop.mainTop, deskTop);
+    assert.equal(drop.short, 0);
+    assert.ok(drop.scroll <= drop.vw + 1);
+    await page.evaluate(`document.body.dispatchEvent(new MouseEvent("click", { bubbles: true }))`);
+    assert.equal(await page.evaluate(`document.querySelector(".dropdown-panel").hidden`), true);
+    await page.evaluate(`document.querySelectorAll(".dropdown-button")[1].click()`);
+    await page.evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+    assert.equal(await page.evaluate(`document.querySelectorAll(".dropdown-panel")[1].hidden`), true);
+    await page.setViewport(1024, 800);
+    for (const href of ["/", "/de/", "/ja/"]) {
+      await page.goto(`${origin}${href}`);
+      const row = await page.evaluate(`(() => {
+        const name = document.querySelector(".site-name").getBoundingClientRect();
+        const langs = document.querySelector(".langs").getBoundingClientRect();
+        return {
+          aligned: Math.abs(name.top - langs.top) < 24,
+          scroll: document.documentElement.scrollWidth,
+          vw: document.documentElement.clientWidth,
+        };
+      })()`);
+      assert.equal(row.aligned, true, href);
+      assert.ok(row.scroll <= row.vw + 1, href);
+    }
+    for (const [menuWidth, menuHeight] of [[1024, 800], [1280, 800]]) {
+      await page.setViewport(menuWidth, menuHeight);
+      for (const href of ["/", "/scatter-plot-maker/"]) {
+        await page.goto(`${origin}${href}`);
+        const count = await page.evaluate(`document.querySelectorAll(".dropdown-button").length`);
+        assert.equal(count, 2, href);
+        for (let i = 0; i < count; i++) {
+          await page.evaluate(`document.querySelectorAll(".dropdown-button")[${i}].click()`);
+          const box = await page.evaluate(`((index) => {
+            const panel = document.querySelectorAll(".dropdown-panel")[index];
+            const rect = panel.getBoundingClientRect();
+            return {
+              hidden: panel.hidden,
+              left: rect.left,
+              right: rect.right,
+              scroll: document.documentElement.scrollWidth,
+              vw: document.documentElement.clientWidth,
+            };
+          })(${i})`);
+          assert.equal(box.hidden, false, `${href} ${menuWidth} dropdown ${i}`);
+          assert.ok(box.left >= -1, `${href} ${menuWidth} dropdown ${i} left ${box.left}`);
+          assert.ok(box.right <= box.vw + 1, `${href} ${menuWidth} dropdown ${i} right ${box.right} of ${box.vw}`);
+          assert.ok(box.scroll <= box.vw + 1, `${href} ${menuWidth} dropdown ${i} scroll ${box.scroll}`);
+          await page.evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
         }
       }
     }

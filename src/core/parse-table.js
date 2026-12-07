@@ -88,20 +88,23 @@ function consistentCsv(lines, delimiter) {
  * @param {{locale?: string, multiSeries?: boolean}} [options]
  * @returns {{rows: string[][], skippedEmpty: number, mode: string}}
  */
+function chooseDelimiter(raw) {
+  if (raw.includes("\t")) return "\t";
+  if (raw.includes(";")) return ";";
+  return ",";
+}
+
 function quotedTable(text) {
   const raw = String(text ?? "");
   const tabular = raw.includes("\t") || raw.includes(";") || raw.includes('"');
   if (!tabular) return null;
-  const rows = parseCsv(raw);
+  const delimiter = chooseDelimiter(raw);
+  const rows = parseCsv(raw, delimiter);
   if (rows.length < 1) return null;
   const width = rows[0].length;
   if (width < 2) return null;
   if (!rows.every((row) => row.length === width)) return null;
-  const sample = raw.split(/\r?\n/).slice(0, 8).join("\n");
-  const commas = (sample.match(/,/g) || []).length;
-  const semis = (sample.match(/;/g) || []).length;
-  const tabs = (sample.match(/\t/g) || []).length;
-  const mode = tabs > commas && tabs > semis ? "tab" : semis > commas ? "csv-semi" : "csv";
+  const mode = delimiter === "\t" ? "tab" : delimiter === ";" ? "csv-semi" : "csv";
   return { rows, mode };
 }
 

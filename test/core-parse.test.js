@@ -139,6 +139,45 @@ test("line splitter, headers, and empty rows", () => {
   ]);
 });
 
+test("tab and semicolon keep decimal commas, with or without a header", () => {
+  const deTab = parseBlock("Miete\t1.200,50\nEssen\t99,50", { locale: "de" });
+  assert.equal(deTab.mode, "tab");
+  assert.deepEqual(deTab.rows, [["Miete", "1.200,50"], ["Essen", "99,50"]]);
+  assert.equal(parseNumber(deTab.rows[0][1], "de").value, 1200.5);
+  assert.equal(parseNumber(deTab.rows[1][1], "de").value, 99.5);
+  assert.equal(detectHeader(deTab.rows, [1], "de"), false);
+
+  const deTabHead = parseBlock("Name\tWert\nMiete\t1.200,50\nEssen\t99,50", { locale: "de" });
+  assert.equal(detectHeader(deTabHead.rows, [1], "de"), true);
+  assert.equal(parseNumber(deTabHead.rows[1][1], "de").value, 1200.5);
+  assert.equal(deTabHead.rows[0][0], "Name");
+
+  const enTab = parseBlock("A\t3,5\nB\t1,5", { locale: "en" });
+  assert.deepEqual(enTab.rows, [["A", "3,5"], ["B", "1,5"]]);
+  assert.equal(parseNumber(enTab.rows[0][1], "en").value, 3.5);
+  assert.equal(parseNumber(enTab.rows[1][1], "en").value, 1.5);
+  assert.equal(detectHeader(enTab.rows, [1], "en"), false);
+
+  const enTabHead = parseBlock("Name\tValue\nA\t3,5\nB\t1,5", { locale: "en" });
+  assert.equal(detectHeader(enTabHead.rows, [1], "en"), true);
+  assert.equal(parseNumber(enTabHead.rows[1][1], "en").value, 3.5);
+
+  const deSemi = parseBlock("Miete;1.200,50\nEssen;99,50", { locale: "de" });
+  assert.equal(deSemi.mode, "csv-semi");
+  assert.deepEqual(deSemi.rows, [["Miete", "1.200,50"], ["Essen", "99,50"]]);
+  assert.equal(parseNumber(deSemi.rows[0][1], "de").value, 1200.5);
+  assert.equal(detectHeader(deSemi.rows, [1], "de"), false);
+
+  const deSemiHead = parseBlock("Name;Wert\nMiete;1.200,50\nEssen;99,50", { locale: "de" });
+  assert.equal(detectHeader(deSemiHead.rows, [1], "de"), true);
+  assert.equal(parseNumber(deSemiHead.rows[1][1], "de").value, 1200.5);
+
+  const quoted = parseBlock('Rent,"1,200"\nFood,450', { locale: "en" });
+  assert.equal(quoted.mode, "csv");
+  assert.equal(parseNumber(quoted.rows[0][1], "en").value, 1200);
+  assert.equal(parseNumber(quoted.rows[1][1], "en").value, 450);
+});
+
 test("quoted thousands from Sheets and Excel stay in the table", () => {
   const sheets = "\uFEFFName,Value\r\nRent,\"1,200\"\r\nFood,\"450\"\r\n";
   const fromSheets = parseBlock(sheets, { multiSeries: false, locale: "en" });
