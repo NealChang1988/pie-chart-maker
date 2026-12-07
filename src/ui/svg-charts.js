@@ -12,9 +12,14 @@ const NS = "http://www.w3.org/2000/svg";
 let textScale = 1;
 
 /** Grow user-unit font sizes so text stays at least 12px after the SVG is scaled to the screen. */
+export function chartCssWidth(host) {
+  const fromData = Number(host?.dataset?.cssWidth);
+  if (fromData > 0) return fromData;
+  return host?.clientWidth || host?.parentElement?.clientWidth || DRAW_W;
+}
+
 export function readableScale(host) {
-  const width = host?.clientWidth || host?.parentElement?.clientWidth || DRAW_W;
-  const scale = Math.max(width, 1) / DRAW_W;
+  const scale = Math.max(chartCssWidth(host), 1) / DRAW_W;
   return Math.max(1, 13 / (12 * scale));
 }
 
@@ -585,13 +590,24 @@ export function drawWordCloud(host, model) {
     const h = Math.max(box.height, px * 0.7);
     return rotate ? { w: h, h: w } : { w, h };
   };
+  const pxPerUser = Math.max(chartCssWidth(host), 1) / DRAW_W;
+  const visualPerUnit = textScale * pxPerUser;
+  const floorPx = 12.5;
+  const minUser = floorPx / Math.max(pxPerUser, 0.01);
+  const maxUser = Math.max(minUser, Math.min(72 * textScale, DRAW_W * 0.1));
+  let minSize = Math.max(14, minUser / Math.max(textScale, 0.01));
+  let maxSize = Math.max(minSize, maxUser / Math.max(textScale, 0.01));
+  if (minSize * visualPerUnit < floorPx) minSize = floorPx / Math.max(visualPerUnit, 0.01);
+  maxSize = Math.max(minSize, maxSize);
+  const minScale = Math.min(1, floorPx / Math.max(minSize * visualPerUnit, 0.01));
   const layout = layoutWords(model.words, {
     width: DRAW_W,
     height: DRAW_H,
     vertical: !!model.vertical,
     maxWords: model.maxWords,
-    minSize: 14,
-    maxSize: 72,
+    minSize,
+    maxSize,
+    minScale,
     measure,
     gap: 5,
     padding: 12,

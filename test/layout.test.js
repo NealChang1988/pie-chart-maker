@@ -64,7 +64,7 @@ test("every tool page fits a phone and a desktop window", async () => {
               const rect = svg.getBoundingClientRect();
               const scale = rect.width / (box.width || rect.width);
               const sizes = [...svg.querySelectorAll("text")]
-                .filter((el) => !el.classList.contains("cloud-word") && el.textContent.trim())
+                .filter((el) => el.textContent.trim())
                 .map((el) => parseFloat(getComputedStyle(el).fontSize) * scale);
               return sizes.length ? Math.min(...sizes) : 99;
             })(),

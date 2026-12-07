@@ -59,6 +59,10 @@ test("rejects text, too many decimals, and huge values", () => {
   const huge = parseNumber("1000000000001", "en");
   assert.equal(huge.ok, false);
   assert.equal(huge.reason, "range");
+  assert.match(numberErrorText(huge, 2, "Value"), /too large/);
+  assert.match(numberErrorText(huge, 2, "Value"), /1,000,000,000,000/);
+  assert.deepEqual(parseBlock("A 1.1234567", { multiSeries: false }).rows[0], ["A", "1.1234567"]);
+  assert.deepEqual(parseBlock("B 2000000000000", { multiSeries: false }).rows[0], ["B", "2000000000000"]);
   assert.equal(parseNumber("", "en").reason, "empty");
   assert.equal(parseNumber("   ", "en").reason, "empty");
   const text = parseNumber("abc", "en");

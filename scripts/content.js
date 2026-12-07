@@ -9,7 +9,10 @@ function cloudAfter(lang) {
 
 const PIE_BEFORE = "Food $450\nRent $1,200\nFood $50";
 const PIE_AFTER = "Rent 1,200 (70.6%)\nFood 500 (29.4%)";
-const PIE_AFTER_DE = "Rent 1.200 (70,6 %)\nFood 500 (29,4 %)";
+const PIE_BEFORE_DE = "Essen 450 €\nMiete 1.200 €\nEssen 50 €";
+const PIE_AFTER_DE = "Miete 1.200 (70,6 %)\nEssen 500 (29,4 %)";
+const PIE_BEFORE_JA = "食費 450円\n家賃 1,200円\n食費 50円";
+const PIE_AFTER_JA = "家賃 1,200 (70.6%)\n食費 500 (29.4%)";
 
 export const PAGES = [
   page({
@@ -259,7 +262,7 @@ export const PAGES = [
       "Drücke PNG herunterladen, SVG herunterladen oder Bild kopieren, um das Bild mitzunehmen.",
       "Drücke Link kopieren, Drucken oder CSV herunterladen, um dieses Diagramm oder die Zahlen zu behalten.",
     ],
-    before: PIE_BEFORE, after: PIE_AFTER_DE,
+    before: PIE_BEFORE_DE, after: PIE_AFTER_DE,
     faq: [
       ["Kann ich aus einer Tabelle einfügen?", "Ja. Kopiere die Zellen und füge sie ein. Tabulatoren, Kommas und Zeilen wie Name 1200 funktionieren, auch mit € und %."],
       ["Warum wurden zwei Zeilen mit demselben Namen zu einer?", "Namen, die nach dem Kürzen ohne Groß- und Kleinschreibung gleich sind, werden addiert. Die erste Schreibweise bleibt."],
@@ -336,7 +339,7 @@ export const PAGES = [
       "絵を持ち帰るときはPNGをダウンロード、SVGをダウンロード、または画像をコピーを押します。",
       "同じグラフや数字を残すときはリンクをコピー、印刷、またはCSVをダウンロードを押します。",
     ],
-    before: PIE_BEFORE, after: PIE_AFTER,
+    before: PIE_BEFORE_JA, after: PIE_AFTER_JA,
     faq: [
       ["表計算から貼り付けられますか？", "はい。セルをコピーして貼り付けてください。タブ、カンマ、名前と数字の行、それに円記号や％も読めます。"],
       ["同じ名前の行が1つになるのはなぜですか？", "空白を除き、大文字と小文字を区別しない同じ名前は足されます。最初の表記が残ります。"],

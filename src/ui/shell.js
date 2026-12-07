@@ -172,7 +172,7 @@ function renderInputs(ui) {
 }
 
 function renderGrid(ui, root) {
-  const { lang, state, tool } = ui;
+  const { lang } = ui;
   const paste = document.createElement("textarea");
   paste.id = "paste-area";
   paste.rows = 2;
@@ -182,8 +182,26 @@ function renderGrid(ui, root) {
   const note = document.createElement("p");
   note.className = "fine";
   note.textContent = t(lang, "fileNote");
-  root.append(pasteLabel, fileLabel, note);
+  root.append(pasteLabel, fileLabel, note, buildEditorTable(ui));
+  const colors = buildSeriesColors(ui);
+  if (colors) root.append(colors);
+}
 
+function refreshEditor(ui) {
+  const table = buildEditorTable(ui);
+  const current = ui.input.querySelector("table.editor");
+  if (current) current.replaceWith(table);
+  else ui.input.querySelector(".btn-row")?.before(table);
+  const colors = buildSeriesColors(ui);
+  const old = ui.input.querySelector(".series-colors");
+  if (colors) {
+    if (old) old.replaceWith(colors);
+    else table.after(colors);
+  } else if (old) old.remove();
+}
+
+function buildEditorTable(ui) {
+  const { lang, state, tool } = ui;
   const table = document.createElement("table");
   table.className = "editor";
   const thead = document.createElement("thead");
@@ -249,19 +267,22 @@ function renderGrid(ui, root) {
     tbody.append(tr);
   });
   table.append(thead, tbody);
-  root.append(table);
-  if (tool === "bar" || tool === "line" || tool === "box") {
-    const colors = document.createElement("div");
-    colors.className = "series-colors";
-    const count = tool === "box" ? state.headers.length : Math.max(1, state.headers.length - 1);
-    for (let i = 0; i < count; i++) {
-      const color = inputEl({ class: "series-color", type: "color", "data-series": String(i) });
-      color.value = state.seriesColors?.[i] || paletteColor(state.settings.palette, i);
-      const name = tool === "box" ? state.headers[i] : state.headers[i + 1];
-      colors.append(fieldLabel(name || `${i + 1}`, color));
-    }
-    root.append(colors);
+  return table;
+}
+
+function buildSeriesColors(ui) {
+  const { state, tool } = ui;
+  if (tool !== "bar" && tool !== "line" && tool !== "box") return null;
+  const colors = document.createElement("div");
+  colors.className = "series-colors";
+  const count = tool === "box" ? state.headers.length : Math.max(1, state.headers.length - 1);
+  for (let i = 0; i < count; i++) {
+    const color = inputEl({ class: "series-color", type: "color", "data-series": String(i) });
+    color.value = state.seriesColors?.[i] || paletteColor(state.settings.palette, i);
+    const name = tool === "box" ? state.headers[i] : state.headers[i + 1];
+    colors.append(fieldLabel(name || `${i + 1}`, color));
   }
+  return colors;
 }
 
 function headerLabel(tool, index, header, lang) {
@@ -569,7 +590,10 @@ function bindActions(ui) {
   ui.input.addEventListener("click", (event) => onInputClick(ui, event));
   ui.input.addEventListener("input", (event) => onInput(ui, event));
   ui.input.addEventListener("change", (event) => {
-    if (event.target && event.target.id === "file-input") onFile(ui, event.target);
+    const target = event.target;
+    if (!target || !target.isConnected) return;
+    if (target.id === "paste-area" || target.id === "word-text") return;
+    if (target.id === "file-input") onFile(ui, target);
     else { readDom(ui); schedule(ui); }
   });
   ui.input.addEventListener("paste", (event) => {
@@ -693,12 +717,17 @@ function applyText(ui, text) {
     renderOutput(ui);
     return;
   }
+  const area = document.getElementById("paste-area");
+  const keepArea = !!(area && area.isConnected && document.activeElement === area && ui.tool !== "venn");
   const parsed = interpretPaste(ui.tool, text, ui.locale, ui.state);
   Object.assign(ui.state, parsed);
   if (!ui.state.rows?.length && ui.tool !== "venn") ui.state.rows = [["", ""]];
-  renderInputs(ui);
-  const area = document.getElementById("paste-area");
-  if (area && ui.tool !== "word") area.value = text;
+  if (keepArea) refreshEditor(ui);
+  else {
+    renderInputs(ui);
+    const fresh = document.getElementById("paste-area");
+    if (fresh && ui.tool !== "word") fresh.value = text;
+  }
   renderOutput(ui);
 }
 
@@ -718,15 +747,7 @@ function onFile(ui, input) {
 function onInput(ui, event) {
   const target = event.target;
   if (target?.id === "paste-area" && ui.tool !== "word") {
-    const text = target.value;
-    const start = target.selectionStart;
-    const end = target.selectionEnd;
-    applyText(ui, text);
-    const area = document.getElementById("paste-area");
-    if (area) {
-      area.focus();
-      if (start != null) area.setSelectionRange(start, end);
-    }
+    applyText(ui, target.value);
     return;
   }
   readDom(ui);
@@ -859,6 +880,8 @@ function renderOutput(ui) {
   heading.className = "chart-heading";
   heading.textContent = ui.state.title || "";
   ui.chart.replaceChildren(heading, canvas);
+  const cssWidth = canvas.clientWidth || ui.chart.clientWidth || 0;
+  if (cssWidth > 0) canvas.dataset.cssWidth = String(cssWidth);
   const drawn = view.draw(canvas);
   const extra = view.afterDraw ? view.afterDraw(drawn) : [];
   const notes = document.createElement("div");

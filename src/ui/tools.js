@@ -13,7 +13,7 @@ import { computeBox } from "../core/box.js";
 import { computeHistogram } from "../core/histogram.js";
 import { computeBubble } from "../core/bubble.js";
 import { wordFrequencies, frequenciesFromList, STOPWORDS } from "../core/wordcloud.js";
-import { cloneExample, wordExampleText } from "./examples.js";
+import { cloneExample, localizeExample, wordExampleText } from "./examples.js";
 import { paletteColor, textOn, FONT_STACKS } from "./palettes.js";
 import { t } from "./i18n.js";
 import {
@@ -50,7 +50,7 @@ export function defaultSettings(id) {
 }
 
 export function exampleState(id, lang = "en") {
-  const example = cloneExample(id);
+  const example = localizeExample(cloneExample(id), id, lang);
   const settings = defaultSettings(id);
   if (id === "word") {
     return {
@@ -105,7 +105,7 @@ function blankRow(row) {
 
 function numError(parsed, row, col, lang) {
   if (parsed.reason === "decimals") return t(lang, "decimalsError", { row });
-  if (parsed.reason === "range") return t(lang, "rangeError", { row, col });
+  if (parsed.reason === "range") return t(lang, "rangeError", { row, col, raw: parsed.raw ?? "" });
   if (parsed.reason === "empty") return t(lang, "emptyNumber", { row, col });
   return t(lang, "notNumber", { row, col, raw: parsed.raw ?? "" });
 }

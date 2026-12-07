@@ -311,14 +311,18 @@ export function layoutWords(words, options = {}) {
     });
   }
 
+  const minScale = options.minScale ?? 0.05;
   let scale = 1;
-  for (let attempt = 0; attempt < 8; attempt++) {
+  for (let attempt = 0; attempt < 12; attempt++) {
     const placed = placeAll(build(selected, scale), { width, height, gap, pad, seed });
     if (placed) {
       return { placed, shown: placed.length, total: selected.length, scale };
     }
-    scale *= 0.82;
+    const next = scale * 0.82;
+    if (next < minScale - 1e-9) break;
+    scale = next;
   }
+  scale = Math.max(scale, minScale);
 
   let best = null;
   let lo = 1;
@@ -332,7 +336,7 @@ export function layoutWords(words, options = {}) {
     } else hi = mid - 1;
   }
   if (!best) {
-    const placed = placeAll(build(selected.slice(0, 1), Math.min(scale, 0.4)), { width, height, gap, pad, seed: seed + 1 });
+    const placed = placeAll(build(selected.slice(0, 1), scale), { width, height, gap, pad, seed: seed + 1 });
     best = placed || [];
   }
   return { placed: best, shown: best.length, total: selected.length, scale };

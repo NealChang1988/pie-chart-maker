@@ -37,7 +37,7 @@ function splitEarliest(line, locale) {
     const rest = line.slice(match.index + match[0].length).trim();
     if (!rest) continue;
     const parsed = parseNumber(rest, locale);
-    if (parsed.ok) {
+    if (parsed.ok || parsed.reason === "decimals" || parsed.reason === "range") {
       const name = cleanName(line.slice(0, match.index));
       return name ? [name, rest] : [rest];
     }

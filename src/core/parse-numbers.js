@@ -235,7 +235,7 @@ export function numberErrorText(result, row, column = "Value") {
   if (!result || result.ok) return "";
   if (result.reason === "decimals") return `Row ${row}: use at most 6 decimal places.`;
   if (result.reason === "range") {
-    return `Row ${row}, ${column}: absolute value must be 1,000,000,000,000 or less.`;
+    return `Row ${row}, ${column}: "${result.raw ?? ""}" is too large. Use at most 1,000,000,000,000.`;
   }
   if (result.reason === "empty") {
     return `Row ${row}, ${column}: enter a number like 12 or 1,200.`;

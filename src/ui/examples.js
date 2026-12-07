@@ -116,3 +116,44 @@ export const EXAMPLES = {
 export function cloneExample(id) {
   return structuredClone(EXAMPLES[id]);
 }
+
+const LOCAL_EXAMPLES = {
+  de: {
+    pie: {
+      title: "Ausgaben im Monat",
+      rows: [["Miete", "1200"], ["Essen", "450"], ["Verkehr", "150"], ["Freizeit", "200"]],
+    },
+    bar: {
+      title: "Monatliche Summen",
+      headers: ["Monat", "Umsatz"],
+      rows: [["Jan", "12"], ["Feb", "18"], ["Mär", "9"], ["Apr", "21"]],
+    },
+    word: { title: "Notizen zur Wissenschaftsmesse" },
+  },
+  ja: {
+    pie: {
+      title: "今月の支出",
+      rows: [["家賃", "1200"], ["食費", "450"], ["交通費", "150"], ["娯楽", "200"]],
+    },
+    bar: {
+      title: "月ごとの合計",
+      headers: ["月", "売上"],
+      rows: [["1月", "12"], ["2月", "18"], ["3月", "9"], ["4月", "21"]],
+    },
+    line: {
+      title: "毎週の記録",
+      headers: ["週", "高さ"],
+      rows: [["第1週", "3"], ["第2週", "5"], ["第3週", "4"], ["第4週", "8"], ["第5週", "10"]],
+    },
+    word: { title: "理科発表会のメモ" },
+  },
+};
+
+export function localizeExample(example, id, lang) {
+  const local = LOCAL_EXAMPLES[lang]?.[id];
+  if (!local) return example;
+  if (local.title) example.title = local.title;
+  if (local.headers) example.headers = local.headers.slice();
+  if (local.rows) example.rows = local.rows.map((row) => row.slice());
+  return example;
+}

@@ -106,36 +106,90 @@ test("paste, errors, word layout, settings, hashes, locales, and csv files", asy
     assert.match(broken, /That link could not be read/);
     assert.equal(await page.evaluate(`document.querySelectorAll(".pie-slice").length`), 4);
 
-    async function pasteThenSetting(href, pasted, settingJs, expectText, gone) {
+    async function focusPaste() {
+      const doc = await page.send("DOM.getDocument", { depth: 0 });
+      const found = await page.send("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#paste-area" });
+      await page.send("DOM.focus", { nodeId: found.nodeId });
+    }
+    async function keyboardInsert(text) {
+      await focusPaste();
+      await page.send("Input.insertText", { text });
+      await sleep(220);
+    }
+    async function blurPaste() {
+      await page.evaluate(`document.querySelector("#paste-area").blur()`);
+      await sleep(80);
+    }
+    async function editorText() {
+      return page.evaluate(`[...document.querySelectorAll("table.editor input.cell")].map((el) => el.value).join("\\n")`);
+    }
+    async function pasteThenSetting(href, pasted, typed, settingJs, pastedExpect, typedExpect, gone) {
       await page.goto(`${origin}${href}`);
-      await page.evaluate(`(() => {
-        const area = document.querySelector("#paste-area");
-        area.focus();
-        area.value = ${"PASTED"};
-        area.dispatchEvent(new Event("input", { bubbles: true }));
-      })()`.replace("PASTED", JSON.stringify(pasted)));
-      await sleep(250);
+      await keyboardInsert(pasted);
+      await blurPaste();
       await page.evaluate(settingJs);
       await sleep(250);
-      const editor = await page.evaluate(`[...document.querySelectorAll("table.editor input.cell")].map((el) => el.value).join("\\n")`);
-      assert.match(editor, expectText, href);
-      if (gone) assert.equal(gone.test(editor), false, href);
+      let editor = await editorText();
+      assert.match(editor, pastedExpect, `${href} paste kept ${editor}`);
+      if (gone) assert.equal(gone.test(editor), false, `${href} paste kept ${editor}`);
+      await focusPaste();
+      await page.evaluate(`document.querySelector("#paste-area").select()`);
+      await page.send("Input.insertText", { text: typed });
+      await sleep(220);
+      await blurPaste();
+      await page.evaluate(settingJs);
+      await sleep(250);
+      editor = await editorText();
+      assert.match(editor, typedExpect, `${href} type kept ${editor}`);
+      if (gone) assert.equal(gone.test(editor), false, `${href} type kept ${editor}`);
     }
-    await pasteThenSetting("/", "A 90\nB 6\nC 2\nD 2", `(() => {
+    await pasteThenSetting("/", "A 90\nB 6", "X 3\nY 1", `(() => {
       const select = document.querySelector("#set-decimals");
-      select.value = "2";
+      select.value = select.value === "2" ? "0" : "2";
       select.dispatchEvent(new Event("change", { bubbles: true }));
-    })()`, /A[\s\S]*90/, /Rent/);
-    await pasteThenSetting("/bar-graph-maker/", "May 3\nJun 8", `(() => {
+    })()`, /A[\s\S]*90[\s\S]*B[\s\S]*6/, /X[\s\S]*3[\s\S]*Y[\s\S]*1/, /Rent/);
+    await pasteThenSetting("/bar-graph-maker/", "May 4\nJun 9", "Q 2\nR 5", `(() => {
       const select = document.querySelector("#set-mode");
-      select.value = "stacked";
+      select.value = select.value === "stacked" ? "grouped" : "stacked";
       select.dispatchEvent(new Event("change", { bubbles: true }));
-    })()`, /May/, /Jan/);
-    await pasteThenSetting("/histogram-maker/", "8\n8\n9\n11", `(() => {
+    })()`, /May[\s\S]*4[\s\S]*Jun[\s\S]*9/, /Q[\s\S]*2[\s\S]*R[\s\S]*5/, /Jan/);
+    await pasteThenSetting("/histogram-maker/", "8\n9\n11", "4\n4\n6", `(() => {
       const field = document.querySelector("#set-bin-width");
-      field.value = "2";
+      field.value = field.value === "2" ? "1" : "2";
       field.dispatchEvent(new Event("input", { bubbles: true }));
-    })()`, /8/, /1\n2/);
+    })()`, /^8\n9\n11$/, /^4\n4\n6$/, /1\n2/);
+
+    await page.goto(`${origin}/`);
+    await keyboardInsert("A 1.1234567\nB 2000000000000");
+    await blurPaste();
+    await sleep(200);
+    const specific = await page.evaluate(`document.querySelector("#errors").innerText`);
+    assert.match(specific, /at most 6 decimal places/);
+    assert.match(specific, /too large/);
+    assert.match(specific, /1,000,000,000,000/);
+    assert.equal(/enter a number like 12/.test(specific), false);
+
+    const localTitles = {
+      "/de/": "Ausgaben im Monat",
+      "/ja/": "今月の支出",
+      "/de/balkendiagramm-erstellen/": "Monatliche Summen",
+      "/ja/bar-graph/": "月ごとの合計",
+      "/ja/line-graph/": "毎週の記録",
+      "/de/wortwolke-erstellen/": "Notizen zur Wissenschaftsmesse",
+      "/ja/word-cloud/": "理科発表会のメモ",
+    };
+    const englishLeft = /Monthly spending|Monthly totals|Weekly measurements|Science fair/;
+    for (const [href, title] of Object.entries(localTitles)) {
+      await page.goto(`${origin}${href}`);
+      const shown = await page.evaluate(`(() => ({
+        field: document.querySelector("#chart-title").value,
+        svg: document.querySelector("svg.chart-svg title")?.textContent || "",
+        page: document.body.innerText,
+      }))()`);
+      assert.equal(shown.field, title, href);
+      assert.equal(shown.svg, title, href);
+      assert.equal(englishLeft.test(shown.page), false, `${href} ${shown.page.slice(0, 240)}`);
+    }
 
     await page.goto(`${origin}/de/`);
     await page.evaluate(`(() => {
