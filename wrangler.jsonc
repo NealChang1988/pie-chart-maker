@@ -1,0 +1,35 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "pie-chart-maker",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-06",
+  "workers_dev": true,
+  "preview_urls": true,
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page",
+    "run_worker_first": true
+  },
+  "build": {
+    "command": "node scripts/build.js"
+  },
+  "vars": {
+    "NOINDEX": "false"
+  },
+  "previews": {
+    "vars": {
+      "NOINDEX": "true"
+    }
+  },
+  "env": {
+    "preview": {
+      "name": "pie-chart-maker-preview",
+      "workers_dev": true,
+      "vars": {
+        "NOINDEX": "true"
+      }
+    }
+  }
+}
