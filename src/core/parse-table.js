@@ -47,6 +47,16 @@ function splitEarliest(line, locale) {
   return [cleanName(line)];
 }
 
+function numericWhitespace(lines, locale) {
+  const rows = lines.map((line) => line.trim().split(/\s+/));
+  if (!rows.length) return null;
+  const width = rows[0].length;
+  if (width < 2) return null;
+  if (!rows.every((row) => row.length === width)) return null;
+  if (!rows.every((row) => row.every((cell) => parseNumber(cell, locale).ok))) return null;
+  return rows;
+}
+
 function consistentCsv(lines, delimiter) {
   const parsed = lines.map((line) => parseCsvLine(line, delimiter));
   if (!parsed.length) return null;
@@ -81,6 +91,8 @@ export function parseBlock(text, options = {}) {
       return { rows: comma, skippedEmpty, mode: "csv" };
     }
     if (semi) return { rows: semi, skippedEmpty, mode: "csv-semi" };
+    const spaced = numericWhitespace(lines, locale);
+    if (spaced) return { rows: spaced, skippedEmpty, mode: "space" };
   }
 
   return {

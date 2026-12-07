@@ -7,6 +7,27 @@ export const SCIENCE_FAIR = [
   "The plant team measured height every morning, while the rocket team counted how far each launch travelled across the gym floor.",
 ].join(" ");
 
+export const SCIENCE_FAIR_DE = [
+  "Unsere Klasse hat am Freitag in der Turnhalle eine Wissenschaftsmesse veranstaltet.",
+  "Schüler zeigten ein Pflanzenprojekt, eine Papierbrücke, eine Rakete aus Backpulver und einen kleinen Wasserfilter aus Sand.",
+  "Die Jury ging von Tisch zu Tisch und notierte klare Beschriftungen, sorgfältige Messungen und ruhige Erklärungen.",
+  "Die Pflanzengruppe maß jeden Morgen die Höhe, und die Raketengruppe zählte, wie weit jeder Start über den Hallenboden flog.",
+].join(" ");
+
+export const SCIENCE_FAIR_JA = [
+  "金曜日に体育館で理科の発表会を開きました。",
+  "生徒たちは植物の成長、紙の橋、重曹のロケット、砂で作った小さな浄水器を見せました。",
+  "審査の先生は机から机へ歩き、分かりやすい札、丁寧な測定、落ち着いた説明をメモしました。",
+  "植物の班は毎朝高さを測り、ロケットの班は飛んだ距離を数えました。",
+  "みんな自分の実験を短い言葉で話し、友達の工夫を見学しました。",
+].join("");
+
+export function wordExampleText(lang) {
+  if (lang === "de") return SCIENCE_FAIR_DE;
+  if (lang === "ja") return SCIENCE_FAIR_JA;
+  return SCIENCE_FAIR;
+}
+
 export const EXAMPLES = {
   pie: {
     title: "Monthly spending",

@@ -58,30 +58,44 @@ export const STOPWORDS = {
   ja: unique(JA_STOP),
 };
 
-const WORD_RE = /[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu;
+const WORD_RE = /[\p{L}\p{N}]+(?:['’ʼ＇][\p{L}\p{N}]+)*/gu;
+
+export function normalizeWord(word) {
+  return String(word ?? "").replace(/[’ʼ＇]/g, "'");
+}
 
 export function tokenize(text, lang = "en") {
   const source = String(text ?? "");
   if (lang === "ja") return tokenizeJapanese(source);
-  return source.match(WORD_RE) || [];
+  return (source.match(WORD_RE) || []).map(normalizeWord);
+}
+
+function isJapaneseFragment(word) {
+  const chars = [...word];
+  if (chars.length <= 1) return true;
+  if (/^[\p{Script=Hiragana}\p{Script=Katakana}ー]+$/u.test(word) && chars.length <= 2) return true;
+  return false;
 }
 
 function tokenizeJapanese(text) {
+  const keep = (word) => word && !isJapaneseFragment(word);
   if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
     try {
       const segmenter = new Intl.Segmenter("ja", { granularity: "word" });
       const out = [];
       for (const part of segmenter.segment(text)) {
         if (!part.isWordLike) continue;
-        const word = String(part.segment).trim();
-        if (word) out.push(word);
+        const word = normalizeWord(String(part.segment).trim());
+        if (keep(word)) out.push(word);
       }
       if (out.length) return out;
     } catch {
       /* use the fallback splitter */
     }
   }
-  return text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+|[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu) || [];
+  return (text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+|[\p{L}\p{N}]+(?:['’ʼ＇][\p{L}\p{N}]+)*/gu) || [])
+    .map(normalizeWord)
+    .filter(keep);
 }
 
 function sortCounts(items) {

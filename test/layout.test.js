@@ -57,6 +57,17 @@ test("every tool page fits a phone and a desktop window", async () => {
             table: !!document.querySelector("table.results caption"),
             total: !!document.querySelector("table.results .total-row"),
             drawn: document.querySelectorAll(${JSON.stringify(expectDrawn(pathname)[0])}).length,
+            minLabel: (() => {
+              const svg = document.querySelector("svg.chart-svg");
+              if (!svg) return 99;
+              const box = svg.viewBox.baseVal;
+              const rect = svg.getBoundingClientRect();
+              const scale = rect.width / (box.width || rect.width);
+              const sizes = [...svg.querySelectorAll("text")]
+                .filter((el) => !el.classList.contains("cloud-word") && el.textContent.trim())
+                .map((el) => parseFloat(getComputedStyle(el).fontSize) * scale);
+              return sizes.length ? Math.min(...sizes) : 99;
+            })(),
           };
         })()`);
         assert.ok(info.scroll <= info.vw + 1, `${pathname} ${width} scroll ${info.scroll} wide ${info.wide}`);
@@ -64,6 +75,7 @@ test("every tool page fits a phone and a desktop window", async () => {
         assert.ok(info.chartTop < info.relatedTop, pathname);
         assert.ok(info.table && info.total, pathname);
         assert.ok(info.drawn >= expectDrawn(pathname)[1], `${pathname} drew ${info.drawn}`);
+        assert.ok(info.minLabel >= 12, `${pathname} ${width} chart text ${info.minLabel}px`);
         if (width === 375) {
           assert.ok(info.bodyFont >= 16 && info.inputFont >= 16 && info.buttonFont >= 16, pathname);
           assert.deepEqual(info.short, [], `${pathname} short ${info.short}`);

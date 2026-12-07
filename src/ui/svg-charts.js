@@ -9,6 +9,14 @@ import { niceAxis } from "../core/ticks.js";
 export const DRAW_W = 800;
 export const DRAW_H = 500;
 const NS = "http://www.w3.org/2000/svg";
+let textScale = 1;
+
+/** Grow user-unit font sizes so text stays at least 12px after the SVG is scaled to the screen. */
+export function readableScale(host) {
+  const width = host?.clientWidth || host?.parentElement?.clientWidth || DRAW_W;
+  const scale = Math.max(width, 1) / DRAW_W;
+  return Math.max(1, 13 / (12 * scale));
+}
 
 function el(name, attrs = {}) {
   const node = document.createElementNS(NS, name);
@@ -32,13 +40,38 @@ export function createChartSvg(w = DRAW_W, h = DRAW_H) {
 }
 
 function mount(host, svg, model) {
+  textScale = readableScale(host);
+  const head = ((model.title ? 36 : 0) + (model.subtitle ? 26 : 0)) * textScale;
+  const height = DRAW_H + head;
+  svg.setAttribute("viewBox", `0 ${-head} ${DRAW_W} ${height}`);
+  svg.setAttribute("height", String(Math.round(height)));
+  svg.setAttribute("data-draw-h", String(Math.round(height)));
   host.replaceChildren(svg);
   host.classList.toggle("is-transparent", model.background === "transparent");
   const title = el("title");
   title.textContent = model.title || "Chart";
   svg.append(title);
   if (model.background !== "transparent") {
-    svg.append(el("rect", { class: "chart-bg", x: 0, y: 0, width: svg.getAttribute("width"), height: svg.getAttribute("height"), fill: "#ffffff" }));
+    svg.append(el("rect", {
+      class: "chart-bg",
+      x: 0,
+      y: -head,
+      width: DRAW_W,
+      height,
+      fill: "#ffffff",
+    }));
+  }
+  let y = -head + 20 * textScale;
+  if (model.title) {
+    const node = text(DRAW_W / 2, y, model.title, { size: 22, family: model.fontFamily });
+    node.setAttribute("class", "chart-title");
+    svg.append(node);
+    y += 32 * textScale;
+  }
+  if (model.subtitle) {
+    const node = text(DRAW_W / 2, y, model.subtitle, { size: 16, family: model.fontFamily });
+    node.setAttribute("class", "chart-subtitle");
+    svg.append(node);
   }
   if (model.aria) svg.setAttribute("aria-label", model.aria);
   return svg;
@@ -48,7 +81,7 @@ function text(x, y, value, opts = {}) {
   const node = el("text", {
     x, y,
     fill: opts.fill || "#1B1A17",
-    "font-size": opts.size || 16,
+    "font-size": (opts.size || 16) * textScale,
     "font-family": opts.family || "system-ui, sans-serif",
     "text-anchor": opts.anchor || "middle",
     "dominant-baseline": opts.baseline || "middle",
@@ -76,7 +109,8 @@ function donutPath(cx, cy, r, r0, a0, a1) {
 export function drawPie(host, model) {
   const svg = createChartSvg();
   mount(host, svg, model);
-  const legend = model.legend || "none";
+  let legend = model.legend || "none";
+  if (legend === "right" && (host.clientWidth || DRAW_W) < 700) legend = "bottom";
   const cx = legend === "right" ? 280 : 400;
   const cy = legend === "bottom" ? 210 : 255;
   const radius = 168;
@@ -150,7 +184,7 @@ export function drawPie(host, model) {
       const col = index % 2;
       const row = Math.floor(index / 2);
       const x = 40 + col * 380;
-      const y = 400 + row * 22;
+      const y = 400 + row * 24 * textScale;
       svg.append(el("rect", { x, y: y - 8, width: 14, height: 14, fill: slice.color }));
       svg.append(text(x + 20, y, slice.legend, { anchor: "start", size: 14, family: model.fontFamily }));
     });
@@ -543,11 +577,12 @@ export function drawWordCloud(host, model) {
   probe.setAttribute("visibility", "hidden");
   svg.append(probe);
   const measure = (word, size, rotate) => {
-    probe.setAttribute("font-size", String(size));
+    const px = size * textScale;
+    probe.setAttribute("font-size", String(px));
     probe.textContent = word;
     const box = probe.getBBox();
     const w = Math.max(box.width, 1);
-    const h = Math.max(box.height, size * 0.7);
+    const h = Math.max(box.height, px * 0.7);
     return rotate ? { w: h, h: w } : { w, h };
   };
   const layout = layoutWords(model.words, {

@@ -213,6 +213,11 @@ export function formatPercent(value, locale = "en", decimals = 1) {
   return `${neg ? "-" : ""}${body}%`;
 }
 
+export function formatAngle(value, locale = "en") {
+  if (!Number.isFinite(value)) return "—";
+  return `${formatNumber(roundDigits(value, 1), locale, 1)}°`;
+}
+
 export function formatFixedTrim(value, maxDecimals) {
   if (!Number.isFinite(value)) return "";
   const factor = 10 ** maxDecimals;
@@ -228,7 +233,7 @@ function groupDigits(intPart, sep) {
 
 export function numberErrorText(result, row, column = "Value") {
   if (!result || result.ok) return "";
-  if (result.reason === "decimals") return `Row ${row}: use 6 decimal places at most.`;
+  if (result.reason === "decimals") return `Row ${row}: use at most 6 decimal places.`;
   if (result.reason === "range") {
     return `Row ${row}, ${column}: absolute value must be 1,000,000,000,000 or less.`;
   }

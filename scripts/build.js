@@ -69,9 +69,6 @@ const NAV = [
   },
 ];
 
-const HOME_MAIN = ["pie", "bar", "line", "word", "scatter", "venn"];
-const HOME_MORE = ["box", "histogram", "bubble"];
-
 export function validateSiteUrl(raw) {
   let url;
   try {
@@ -146,20 +143,17 @@ function findItem(id) {
 function renderHome(page) {
   if (!page.home) return "";
   const lang = page.lang;
-  const copy = COPY[lang];
-  const main = HOME_MAIN.map((id) => findItem(id)).filter(Boolean);
-  const more = HOME_MORE.map((id) => findItem(id)).filter(Boolean);
   const link = (item) => {
     const info = navHref(item, lang);
     const label = info.english ? `${info.label} (English)` : info.label;
     const current = info.href === page.path ? ` aria-current="page"` : "";
     return `<li><a href="${esc(info.href)}"${current}>${esc(label)}</a></li>`;
   };
-  const shownMain = lang === "en" ? main : main.filter((item) => item.path[lang] || HOME_MAIN.includes(item.id)).slice(0, 6);
-  const mainHtml = (lang === "en" ? main : [...main.filter((item) => item.path[lang]), ...main.filter((item) => !item.path[lang])].slice(0, 6)).map(link).join("");
-  const moreHtml = more.map(link).join("");
-  void shownMain;
-  return `<nav class="home-links" aria-label="${esc(copy.more)}"><ul>${mainHtml}</ul><details class="more"><summary>${esc(copy.more)}</summary><ul>${moreHtml}</ul></details></nav>`;
+  const groups = NAV.map((group) => {
+    const title = group.label[lang] || group.label.en;
+    return `<div class="home-group"><h2>${esc(title)}</h2><ul>${group.items.map(link).join("")}</ul></div>`;
+  }).join("");
+  return `<nav class="home-links" aria-label="${esc(lang === "de" ? "Werkzeuge" : lang === "ja" ? "ツール" : "Tools")}">${groups}</nav>`;
 }
 
 function head(page, origin, noindex) {

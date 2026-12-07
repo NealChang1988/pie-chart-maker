@@ -1,8 +1,8 @@
 import { wordFrequencies } from "../src/core/wordcloud.js";
-import { SCIENCE_FAIR } from "../src/ui/examples.js";
+import { wordExampleText } from "../src/ui/examples.js";
 
 function cloudAfter(lang) {
-  return wordFrequencies(SCIENCE_FAIR, { lang, ignoreCommon: true }).words.slice(0, 6)
+  return wordFrequencies(wordExampleText(lang), { lang, ignoreCommon: true }).words.slice(0, 6)
     .map((word) => `${word.word} ${word.count}`)
     .join("\n");
 }
@@ -76,7 +76,7 @@ export const PAGES = [
       "Press Download PNG, Download SVG, or Copy image to take the picture.",
       "Press Copy link, Print, or Download CSV to keep the picture or the word counts.",
     ],
-    before: SCIENCE_FAIR,
+    before: wordExampleText("en"),
     after: cloudAfter("en"),
     faq: [
       ["Can I paste a whole essay?", "Yes, up to 100,000 characters. Common words are skipped unless you turn that off."],
@@ -311,7 +311,7 @@ export const PAGES = [
       "Drücke PNG herunterladen, SVG herunterladen oder Bild kopieren, um das Bild mitzunehmen.",
       "Drücke Link kopieren, Drucken oder CSV herunterladen, um das Bild oder die Wortzahlen zu behalten.",
     ],
-    before: SCIENCE_FAIR,
+    before: wordExampleText("de"),
     after: cloudAfter("de"),
     faq: [
       ["Kann ich einen ganzen Aufsatz einfügen?", "Ja, bis 100.000 Zeichen. Häufige Wörter werden ausgelassen, bis du das abschaltest."],
@@ -412,7 +412,7 @@ export const PAGES = [
       "絵を持ち帰るときはPNGをダウンロード、SVGをダウンロード、または画像をコピーを押します。",
       "絵や回数を残すときはリンクをコピー、印刷、またはCSVをダウンロードを押します。",
     ],
-    before: SCIENCE_FAIR,
+    before: wordExampleText("ja"),
     after: cloudAfter("ja"),
     faq: [
       ["作文をそのまま貼れますか？", "はい。10万文字までです。よく出ることばは、そのスイッチを切るまで除きます。"],

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseNumber, formatNumber, numberErrorText } from "../src/core/parse-numbers.js";
+import { parseNumber, formatNumber, formatAngle, numberErrorText } from "../src/core/parse-numbers.js";
 import { parseBlock, detectHeader } from "../src/core/parse-table.js";
 import { toCsv, parseCsv } from "../src/core/csv.js";
 import { encodeHash, encodeHashAuto, decodeHash } from "../src/core/hash.js";
@@ -52,7 +52,7 @@ test("rejects text, too many decimals, and huge values", () => {
   const decimals = parseNumber("1.2345678", "en");
   assert.equal(decimals.ok, false);
   assert.equal(decimals.reason, "decimals");
-  assert.match(numberErrorText(decimals, 4), /Row 4: use 6 decimal places at most/);
+  assert.match(numberErrorText(decimals, 4), /Row 4: use at most 6 decimal places/);
   assert.equal(parseNumber("1.234567", "en").ok, true);
   assert.equal(parseNumber("1000000000000", "en").ok, true);
   assert.equal(parseNumber("1000000000000", "en").value, 1e12);
@@ -71,6 +71,18 @@ test("display format keeps exports plain and shows locale punctuation", () => {
   assert.equal(formatNumber(2000, "de", 2), "2.000");
   assert.equal(formatNumber(70.6, "de", 1), "70,6");
   assert.equal(formatNumber(1.2, "en", 3), "1.2");
+});
+
+test("scatter accepts space-separated number pairs", () => {
+  const block = parseBlock("2 1\n2 5\n2 7", { multiSeries: true, locale: "en" });
+  assert.equal(block.mode, "space");
+  assert.deepEqual(block.rows, [["2", "1"], ["2", "5"], ["2", "7"]]);
+});
+
+test("angles use the page decimal mark", () => {
+  assert.equal(formatAngle(254.1, "en"), "254.1°");
+  assert.equal(formatAngle(0.5, "de"), "0,5°");
+  assert.equal(formatAngle(216, "de"), "216°");
 });
 
 test("line splitter, headers, and empty rows", () => {

@@ -141,11 +141,11 @@ details.more summary { min-height: 44px; display: flex; align-items: center; cur
 
 @media (min-width: 900px) {
   .tool-grid {
-    grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.2fr) minmax(190px, 0.7fr);
+    grid-template-columns: minmax(280px, 0.78fr) minmax(0, 1.35fr);
     grid-template-areas:
-      "input chart table"
-      "input actions table"
-      "settings actions table";
+      "input chart"
+      "input table"
+      "settings actions";
   }
 }
 
@@ -202,22 +202,38 @@ textarea { min-height: 44px; resize: vertical; }
 
 .btn-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.5rem 0; }
 
+.btn-icon {
+  min-width: 44px;
+  padding: 0.2rem;
+}
+
 .icon { width: 20px; height: 20px; flex: 0 0 auto; }
 
-table.editor, table.results { width: 100%; border-collapse: collapse; table-layout: fixed; }
+table.editor, table.results { width: 100%; border-collapse: collapse; table-layout: auto; }
 
 table.editor th, table.editor td, table.results th, table.results td {
   padding: 0.35rem;
   text-align: left;
   vertical-align: top;
-  word-break: break-word;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+table.results caption {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font-weight: 700;
+  white-space: normal;
+  word-break: normal;
+  padding: 0.3rem 0;
 }
 
 table.results { background: var(--card); }
 
 table.results th, table.results td { border-bottom: 1px solid var(--line); }
 
-table.results caption { text-align: left; font-weight: 700; padding: 0.3rem 0; }
 
 .total-row th, .total-row td { font-weight: 700; }
 

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { computePie } from "../src/core/pie.js";
 import { computeBar } from "../src/core/bar.js";
-import { wordFrequencies, wordFontSize, layoutWords, STOPWORDS } from "../src/core/wordcloud.js";
+import { wordFrequencies, wordFontSize, layoutWords, STOPWORDS, tokenize } from "../src/core/wordcloud.js";
 import { computeLine } from "../src/core/line.js";
 import { computeVenn, sumCounts } from "../src/core/venn.js";
 import { computeScatter } from "../src/core/scatter.js";
@@ -162,6 +162,12 @@ test("word cloud counts, ignore list, and font size", () => {
     { word: "saw", count: 2 },
     { word: "run", count: 1 },
   ]);
+  const curly = wordFrequencies("don't don’t Don't");
+  assert.deepEqual(curly.words, [{ word: "don't", count: 3 }]);
+  const ja = tokenize("学校で楽しかった", "ja");
+  assert.ok(ja.some((word) => word.includes("学校") || word.length >= 2));
+  assert.equal(ja.includes("っ"), false);
+  assert.equal(ja.includes("楽"), false);
   assert.ok(STOPWORDS.en.includes("the") && STOPWORDS.en.includes("and"));
   assert.ok(STOPWORDS.en.length >= 100);
   assert.ok(STOPWORDS.de.length >= 100);

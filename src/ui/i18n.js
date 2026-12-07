@@ -118,7 +118,7 @@ export const STR = {
     allZero: "Enter at least one number greater than 0.",
     notNumber: "Row {row}, {col}: \"{raw}\" is not a number. Type a number like 12 or 1,200.",
     emptyNumber: "Row {row}, {col}: enter a number like 12 or 1,200.",
-    decimalsError: "Row {row}: use 6 decimal places at most.",
+    decimalsError: "Row {row}: use at most 6 decimal places.",
     rangeError: "Row {row}, {col}: absolute value must be 1,000,000,000,000 or less.",
     stackedMix: "Stacked bars can't mix positive and negative numbers. Switch to Side by side.",
     xEqual: "A straight line can't be drawn because every X value is the same.",

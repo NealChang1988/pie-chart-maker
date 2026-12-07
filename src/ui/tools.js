@@ -2,7 +2,7 @@
  * Turn the editable table into chart data, using the shared core math.
  */
 
-import { parseNumber, formatNumber, formatPercent, formatFixedTrim, roundDigits } from "../core/parse-numbers.js";
+import { parseNumber, formatNumber, formatPercent, formatFixedTrim, formatAngle, roundDigits } from "../core/parse-numbers.js";
 import { parseBlock, detectHeader, hadCurrencyOrPercent } from "../core/parse-table.js";
 import { computePie } from "../core/pie.js";
 import { computeBar } from "../core/bar.js";
@@ -13,7 +13,7 @@ import { computeBox } from "../core/box.js";
 import { computeHistogram } from "../core/histogram.js";
 import { computeBubble } from "../core/bubble.js";
 import { wordFrequencies, frequenciesFromList, STOPWORDS } from "../core/wordcloud.js";
-import { cloneExample } from "./examples.js";
+import { cloneExample, wordExampleText } from "./examples.js";
 import { paletteColor, textOn, FONT_STACKS } from "./palettes.js";
 import { t } from "./i18n.js";
 import {
@@ -49,16 +49,15 @@ export function defaultSettings(id) {
   return { ...shared, showNames: true, maxRadius: 40, axisX: "", axisY: "", yStart: "0", grid: true };
 }
 
-export function exampleState(id) {
+export function exampleState(id, lang = "en") {
   const example = cloneExample(id);
   const settings = defaultSettings(id);
-  if (id === "scatter") settings.trend = true;
   if (id === "word") {
     return {
       title: example.title,
       subtitle: "",
       mode: "text",
-      text: example.text,
+      text: wordExampleText(lang),
       listText: "",
       settings,
       skippedEmpty: 0,
@@ -202,6 +201,15 @@ export function interpretPaste(tool, text, locale, previous) {
   };
 }
 
+function plural(count, one, many) {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+function bubbleSummary(lang, count, radius) {
+  if (lang === "en") return `${plural(count, "bubble", "bubbles")}. Largest radius ${radius} px.`;
+  return t(lang, "summaryBubble", { n: count, radius });
+}
+
 function finish(partial) {
   return {
     errors: [],
@@ -284,7 +292,7 @@ function evalPie(state, locale, lang) {
       label: parts.join(" "),
       legend: `${slice.name}: ${formatNumber(slice.value, locale, 2)} (${percentText})`,
       percentText,
-      angleText: `${formatFixedTrim(slice.angleDisplay, 1)}°`,
+      angleText: formatAngle(slice.angleDisplay, locale),
     };
   });
   const notes = baseNotes(state, lang, [
@@ -304,9 +312,9 @@ function evalPie(state, locale, lang) {
   const summary = slices.length && result.ok
     ? t(lang, "summaryPie", { total: formatNumber(result.total, locale, 2), name: largest.name, percent: largest.percentText })
     : "";
-  const aria = `Pie chart, ${slices.length} slices${slices.map((slice) => `, ${slice.name} ${slice.percentText}`).join("")}`;
+  const aria = `Pie chart, ${plural(slices.length, "slice", "slices")}${slices.map((slice) => `, ${slice.name} ${slice.percentText}`).join("")}`;
   const model = {
-    title: state.title, aria, fontFamily: fontOf(state.settings), background: state.settings.background,
+    title: state.title, subtitle: state.subtitle, aria, fontFamily: fontOf(state.settings), background: state.settings.background,
     slices, hole: state.settings.hole, start: state.settings.start, legend: state.settings.legend,
   };
   const csv = [headers, ...slices.map((slice) => [slice.name, slice.value, slice.percent, slice.angleDisplay]), [t(lang, "total"), result.total || 0, "", ""]];
@@ -376,7 +384,7 @@ function evalBar(state, locale, lang) {
   if (state.settings.orientation !== "horizontal" && rows.some((row) => row.name.length > 12)) notes.push(t(lang, "longNames"));
   const aria = `Bar chart, ${drawn.length} categories, total ${formatNumber(computed.total || 0, locale, 2)}`;
   const model = {
-    title: state.title, aria, fontFamily: fontOf(state.settings), background: state.settings.background,
+    title: state.title, subtitle: state.subtitle, aria, fontFamily: fontOf(state.settings), background: state.settings.background,
     rows: drawn, seriesNames, stacked: state.settings.mode === "stacked",
     horizontal: state.settings.orientation === "horizontal", showValues: !!state.settings.showValues,
     grid: state.settings.grid !== false, axis: computed.axis || { min: 0, max: 5, step: 1, ticks: [0, 1, 2, 3, 4, 5] },
@@ -415,9 +423,9 @@ function evalLine(state, locale, lang) {
     step: formatFixedTrim(computed.axis.step, 4),
   }) : "";
   const notes = baseNotes(state, lang, [axisNote].filter(Boolean));
-  const aria = `Line chart, ${rows.length} points`;
+  const aria = `Line chart, ${plural(rows.length, "point", "points")}`;
   const model = {
-    title: state.title, aria, fontFamily: fontOf(state.settings), background: state.settings.background,
+    title: state.title, subtitle: state.subtitle, aria, fontFamily: fontOf(state.settings), background: state.settings.background,
     labels: rows.map((row) => row.name),
     series: (computed.series || []).map((series, index) => ({ ...series, color: colors[index] })),
     showPoints: state.settings.showPoints !== false, grid: state.settings.grid !== false,
@@ -459,7 +467,8 @@ function evalWord(state, locale, lang) {
   const totalCount = words.reduce((sum, word) => sum + word.count, 0);
   const top = words[0];
   const summary = top ? t(lang, "summaryWord", { n: words.length, word: top.word, count: formatNumber(top.count, locale, 2) }) : "";
-  const aria = `Word cloud, ${Math.min(words.length, maxWords)} words`;
+  const shownWords = Math.min(words.length, maxWords);
+  const aria = `Word cloud, ${plural(shownWords, "word", "words")}`;
   const csv = [headers, ...words.map((word) => [word.word, word.count])];
   let shown = Math.min(words.length, maxWords);
   return finish({
@@ -468,7 +477,7 @@ function evalWord(state, locale, lang) {
     csv, empty: !words.length,
     draw(host) {
       const info = drawWordCloud(host, {
-        title: state.title, aria, fontFamily: fontOf(state.settings), background: state.settings.background,
+        title: state.title, subtitle: state.subtitle, aria, fontFamily: fontOf(state.settings), background: state.settings.background,
         words, colors, vertical: !!state.settings.vertical, maxWords,
       });
       shown = info.shown;
@@ -513,7 +522,7 @@ function evalVenn(state, locale, lang) {
       table: tableModel(t(lang, "captionVenn"), headers, tableRows, [t(lang, "union"), formatNumber(union, locale, 2)]),
       csv: [headers, ...keys.map((key) => [labels[key] || key, countValues[key]])],
       regions: null,
-      draw: (host) => drawVenn(host, { title: state.title, aria, fontFamily: fontOf(settings), background: settings.background, names, colors, setCount: names.length, regions: {}, counts: true, countValues }),
+      draw: (host) => drawVenn(host, { title: state.title, subtitle: state.subtitle, aria, fontFamily: fontOf(settings), background: settings.background, names, colors, setCount: names.length, regions: {}, counts: true, countValues }),
     });
   }
   const sets = (state.sets || []).slice(0, 3).map((set) => ({ name: set.name || "Set", items: linesOf(set.text) }));
@@ -533,7 +542,7 @@ function evalVenn(state, locale, lang) {
     csv: [headers, ...keys.map((key) => [labels[key] || key, regions[key].length, regions[key].join("; ")])],
     lists: keys.map((key) => ({ title: labels[key] || key, items: regions[key] })),
     draw: (host) => drawVenn(host, {
-      title: state.title, aria, fontFamily: fontOf(settings), background: settings.background,
+      title: state.title, subtitle: state.subtitle, aria, fontFamily: fontOf(settings), background: settings.background,
       names, colors, setCount: computed.setCount || sets.length, regions, counts: false,
     }),
   });
@@ -587,9 +596,9 @@ function evalScatter(state, locale, lang) {
     state.settings.trend && computed.line?.ok ? computed.line.equation : "",
     state.settings.trend && computed.line?.r2Text ? `R² = ${computed.line.r2Text}` : "",
   ].filter(Boolean).join(" ");
-  const aria = `Scatter plot, ${points.length} points`;
+  const aria = `Scatter plot, ${plural(points.length, "point", "points")}`;
   const model = {
-    title: state.title, aria, fontFamily: fontOf(state.settings), background: state.settings.background,
+    title: state.title, subtitle: state.subtitle, aria, fontFamily: fontOf(state.settings), background: state.settings.background,
     points, xAxis: computed.xAxis, yAxis: computed.yAxis, color, grid: state.settings.grid !== false,
     line: state.settings.trend ? computed.line : null,
     axisX: state.settings.axisX, axisY: state.settings.axisY,
@@ -659,7 +668,7 @@ function evalBox(state, locale, lang) {
     table: tableModel(t(lang, "captionBox"), headers, tableRows, [t(lang, "total"), String(good.reduce((sum, group) => sum + group.n, 0)), "", "", "", "", "", ""]),
     csv, empty: !good.length,
     draw: (host) => drawBox(host, {
-      title: state.title, aria, fontFamily: fontOf(state.settings), background: state.settings.background,
+      title: state.title, subtitle: state.subtitle, aria, fontFamily: fontOf(state.settings), background: state.settings.background,
       groups: good, colors, showMean: state.settings.showMean !== false, showOutliers: state.settings.showOutliers !== false,
       horizontal: state.settings.orientation === "horizontal",
     }),
@@ -713,7 +722,7 @@ function evalHistogram(state, locale, lang) {
     errors, notes, summary, aria,
     table: tableModel(t(lang, "captionHist"), headers, tableRows, [t(lang, "total"), String(computed.included || computed.n || 0), "100%"]),
     csv, empty: !computed.ok,
-    draw: (host) => { if (computed.ok) drawHistogram(host, { title: state.title, aria, fontFamily: fontOf(state.settings), background: state.settings.background, bins, color, locale }); },
+    draw: (host) => { if (computed.ok) drawHistogram(host, { title: state.title, subtitle: state.subtitle, aria, fontFamily: fontOf(state.settings), background: state.settings.background, bins, color, locale }); },
   });
 }
 
@@ -755,10 +764,10 @@ function evalBubble(state, locale, lang) {
     point.name || t(lang, "blank"),
     formatFixedTrim(point.radius, 2),
   ]);
-  const summary = drawn.length ? t(lang, "summaryBubble", { n: drawn.length, radius: formatFixedTrim(Math.max(...drawn.map((point) => point.radius)), 2) }) : "";
+  const summary = drawn.length ? bubbleSummary(lang, drawn.length, formatFixedTrim(Math.max(...drawn.map((point) => point.radius)), 2)) : "";
   const axisNote = computed.xAxis ? t(lang, "axisNote", { min: formatNumber(computed.xAxis.min, locale, 2), max: formatNumber(computed.xAxis.max, locale, 2), step: formatFixedTrim(computed.xAxis.step, 4) }) : "";
   if (axisNote) notes.push(axisNote);
-  const aria = `Bubble chart, ${drawn.length} bubbles`;
+  const aria = `Bubble chart, ${plural(drawn.length, "bubble", "bubbles")}`;
   const csv = [headers, ...drawn.map((point) => [point.x, point.y, point.size, point.name || "", point.radius])];
   return finish({
     errors, notes, summary, aria,
@@ -767,7 +776,7 @@ function evalBubble(state, locale, lang) {
     draw: (host) => {
       if (!computed.ok) return;
       drawBubble(host, {
-        title: state.title, aria, fontFamily: fontOf(state.settings), background: state.settings.background,
+        title: state.title, subtitle: state.subtitle, aria, fontFamily: fontOf(state.settings), background: state.settings.background,
         points: drawn, xAxis: computed.xAxis, yAxis: computed.yAxis, showNames: state.settings.showNames !== false,
         grid: state.settings.grid !== false, axisX: state.settings.axisX, axisY: state.settings.axisY,
       });

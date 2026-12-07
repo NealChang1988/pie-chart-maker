@@ -101,10 +101,41 @@ test("paste, errors, word layout, settings, hashes, locales, and csv files", asy
     assert.equal(await page.evaluate(`document.querySelector("#set-palette").value`), "soft");
 
     await page.goto(`${origin}/?bad=1#d=not-a-valid-payload`);
-    await sleep(200);
-    const status = await page.evaluate(`document.querySelector("#status").textContent`);
-    assert.match(status, /That link could not be read/);
+    await sleep(100);
+    const broken = await page.evaluate(`document.body.innerText`);
+    assert.match(broken, /That link could not be read/);
     assert.equal(await page.evaluate(`document.querySelectorAll(".pie-slice").length`), 4);
+
+    async function pasteThenSetting(href, pasted, settingJs, expectText, gone) {
+      await page.goto(`${origin}${href}`);
+      await page.evaluate(`(() => {
+        const area = document.querySelector("#paste-area");
+        area.focus();
+        area.value = ${"PASTED"};
+        area.dispatchEvent(new Event("input", { bubbles: true }));
+      })()`.replace("PASTED", JSON.stringify(pasted)));
+      await sleep(250);
+      await page.evaluate(settingJs);
+      await sleep(250);
+      const editor = await page.evaluate(`[...document.querySelectorAll("table.editor input.cell")].map((el) => el.value).join("\\n")`);
+      assert.match(editor, expectText, href);
+      if (gone) assert.equal(gone.test(editor), false, href);
+    }
+    await pasteThenSetting("/", "A 90\nB 6\nC 2\nD 2", `(() => {
+      const select = document.querySelector("#set-decimals");
+      select.value = "2";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`, /A[\s\S]*90/, /Rent/);
+    await pasteThenSetting("/bar-graph-maker/", "May 3\nJun 8", `(() => {
+      const select = document.querySelector("#set-mode");
+      select.value = "stacked";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`, /May/, /Jan/);
+    await pasteThenSetting("/histogram-maker/", "8\n8\n9\n11", `(() => {
+      const field = document.querySelector("#set-bin-width");
+      field.value = "2";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`, /8/, /1\n2/);
 
     await page.goto(`${origin}/de/`);
     await page.evaluate(`(() => {

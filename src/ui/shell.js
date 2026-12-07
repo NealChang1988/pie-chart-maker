@@ -106,13 +106,13 @@ export function mount() {
     settings: document.getElementById("tool-settings"),
     table: document.getElementById("tool-table"),
     status: document.getElementById("status"),
-    state: exampleState(tool),
+    state: exampleState(tool, lang),
     timer: 0,
     hydrating: true,
   };
   const saved = readSaved(tool);
   if (saved) ui.state.settings = { ...defaultSettings(tool), ...saved };
-  else if (tool === "scatter") ui.state.settings.trend = true;
+  ui.linkWarning = "";
   const rawHash = location.hash.startsWith("#d=") ? location.hash.slice(3) : "";
   let encodedHash = rawHash;
   try { encodedHash = rawHash ? decodeURIComponent(rawHash) : ""; } catch { encodedHash = rawHash; }
@@ -120,13 +120,14 @@ export function mount() {
     if (!data || data.tool !== tool || data.v !== 1) throw new Error("bad");
     ui.state = applySnapshot(tool, data);
   }).catch(() => {
-    ui.status.textContent = t(lang, "badLink");
+    ui.linkWarning = t(lang, "badLink");
   }) : Promise.resolve();
   start.then(() => {
     renderInputs(ui);
     renderSettings(ui);
     renderActions(ui);
     renderOutput(ui);
+    showLinkWarning(ui);
     ui.hydrating = false;
   });
 }
@@ -237,9 +238,12 @@ function renderGrid(ui, root) {
       tr.append(td);
     }
     const td = document.createElement("td");
-    const remove = button("", t(lang, "remove"), "close");
-    remove.classList.add("btn-remove");
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "btn btn-icon btn-remove";
     remove.dataset.row = String(r);
+    remove.setAttribute("aria-label", t(lang, "remove"));
+    remove.append(icon("close"));
     td.append(remove);
     tr.append(td);
     tbody.append(tr);
@@ -630,9 +634,8 @@ function onInputClick(ui, event) {
   }
   if (event.target.closest("#btn-load-example")) {
     const settings = ui.state.settings;
-    ui.state = exampleState(ui.tool);
+    ui.state = exampleState(ui.tool, ui.lang);
     ui.state.settings = settings;
-    if (ui.tool === "scatter" && settings.trend == null) ui.state.settings.trend = true;
     renderInputs(ui);
     renderSettings(ui);
     renderOutput(ui);
@@ -715,18 +718,15 @@ function onFile(ui, input) {
 function onInput(ui, event) {
   const target = event.target;
   if (target?.id === "paste-area" && ui.tool !== "word") {
-    const parsed = interpretPaste(ui.tool, target.value, ui.locale, ui.state);
-    if (ui.tool === "venn") {
-      if (parsed.sets?.length) ui.state.sets = parsed.sets;
-    } else {
-      if (parsed.headers?.length) ui.state.headers = parsed.headers;
-      ui.state.rows = parsed.rows?.length ? parsed.rows : [ui.state.headers.map(() => "")];
-      ui.state.rowColors = ui.state.rows.map(() => null);
+    const text = target.value;
+    const start = target.selectionStart;
+    const end = target.selectionEnd;
+    applyText(ui, text);
+    const area = document.getElementById("paste-area");
+    if (area) {
+      area.focus();
+      if (start != null) area.setSelectionRange(start, end);
     }
-    ui.state.skippedEmpty = parsed.skippedEmpty || 0;
-    ui.state.usedHeader = !!parsed.usedHeader;
-    ui.state.cleaned = !!parsed.cleaned;
-    schedule(ui);
     return;
   }
   readDom(ui);
@@ -896,6 +896,19 @@ function renderOutput(ui) {
     linkBtn.disabled = url.length > MAX_LINK_LENGTH;
     if (url.length > MAX_LINK_LENGTH) setStatus(ui, t(ui.lang, "tooBig"));
   }
+  showLinkWarning(ui);
+}
+
+function showLinkWarning(ui) {
+  if (!ui.linkWarning) return;
+  setStatus(ui, ui.linkWarning);
+  const errors = document.getElementById("errors");
+  if (!errors || document.getElementById("link-note")) return;
+  const note = document.createElement("p");
+  note.id = "link-note";
+  note.className = "error";
+  note.textContent = ui.linkWarning;
+  errors.prepend(note);
 }
 
 function markBad(ui) {
@@ -976,9 +989,13 @@ function renderTable(ui, view) {
   }
 }
 
+function pageToolTitle() {
+  return document.querySelector("h1")?.textContent?.trim() || document.title;
+}
+
 function refreshShare(ui) {
   const url = toolUrl();
-  const title = ui.state.title || document.title;
+  const title = pageToolTitle();
   const email = document.getElementById("btn-share-email");
   const reddit = document.getElementById("btn-share-reddit");
   const ex = document.getElementById("btn-share-x");

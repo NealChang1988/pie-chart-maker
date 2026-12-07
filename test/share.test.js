@@ -34,6 +34,26 @@ test("send result carries this chart, and recommend buttons carry only the tool 
     ` });
     for (const href of PAGES) {
       await page.goto(`${origin}${href}`);
+      if (href === "/") {
+        await page.evaluate(`(() => {
+          const title = document.querySelector("#chart-title");
+          title.value = "Secret spending";
+          title.dispatchEvent(new Event("input", { bubbles: true }));
+        })()`);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        const labels = await page.evaluate(`(() => {
+          const h1 = document.querySelector("h1").textContent.trim();
+          const reddit = new URL(document.querySelector("#btn-share-reddit").href);
+          const ex = new URL(document.querySelector("#btn-share-x").href);
+          const email = document.querySelector("#btn-share-email").href;
+          return { h1, reddit: reddit.searchParams.get("title"), x: ex.searchParams.get("text"), email };
+        })()`);
+        assert.equal(labels.reddit, labels.h1);
+        assert.equal(labels.x, labels.h1);
+        assert.ok(decodeURIComponent(labels.email).includes(labels.h1));
+        assert.equal(String(labels.reddit).includes("Secret"), false);
+        assert.equal(String(labels.x).includes("Secret"), false);
+      }
       await page.evaluate(`(() => {
         const field = document.querySelector("input.cell-num") || document.querySelector("#paste-area");
         if (field && field.tagName === "INPUT") {
