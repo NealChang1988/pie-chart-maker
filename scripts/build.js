@@ -103,25 +103,33 @@ function navHref(item, lang) {
   return { href: item.path.en, english: lang !== "en", label: item.label.en };
 }
 
-function renderNav(lang, currentPath) {
-  const groups = NAV.map((group) => {
+function navGroups(lang, currentPath) {
+  return NAV.map((group) => {
     const items = group.items.filter((item) => item.path[lang]);
-    if (!items.length) return "";
+    if (!items.length) return null;
     const links = items.map((item) => {
       const link = navHref(item, lang);
       const current = link.href === currentPath ? ` aria-current="page"` : "";
       return `<a href="${esc(link.href)}"${current}>${esc(link.label)}</a>`;
     }).join("");
-    return `<div class="menu-group"><span class="menu-label">${esc(group.label[lang] || group.label.en)}</span>${links}</div>`;
-  }).join("");
-  const label = lang === "de" ? "Werkzeuge" : lang === "ja" ? "ツール" : "Tools";
-  return `<nav id="site-menu" class="site-menu" hidden aria-label="${esc(label)}">${groups}</nav>`;
+    return { id: group.key, label: group.label[lang] || group.label.en, links };
+  }).filter(Boolean);
 }
 
 function renderHeader(lang, page, currentPath) {
   const home = lang === "de" ? "/de/" : lang === "ja" ? "/ja/" : "/";
   const menuLabel = lang === "de" ? "Menü" : lang === "ja" ? "メニュー" : "Menu";
-  return `<header class="site"><div class="wrap"><div class="site-bar"><a class="site-name" href="${home}">Chart &amp; Word Cloud Maker</a><div class="site-tools">${renderLangs(page)}<button type="button" class="menu-button" aria-expanded="false" aria-controls="site-menu" aria-label="${esc(menuLabel)}"><span class="menu-icon" aria-hidden="true">☰</span><span class="menu-word">${esc(menuLabel)}</span></button></div></div>${renderNav(lang, currentPath)}</div></header>`;
+  const closeLabel = lang === "de" ? "Schließen" : lang === "ja" ? "閉じる" : "Close";
+  const toolsLabel = lang === "de" ? "Werkzeuge" : lang === "ja" ? "ツール" : "Tools";
+  const groups = navGroups(lang, currentPath);
+  const dropdowns = lang === "en"
+    ? `<nav class="desk-dropdowns" aria-label="${esc(toolsLabel)}">${groups.map((group) => `<div class="dropdown"><button type="button" class="dropdown-button" aria-expanded="false" aria-controls="drop-${group.id}">${esc(group.label)} ▾</button><div id="drop-${group.id}" class="dropdown-panel" hidden>${group.links}</div></div>`).join("")}</nav>`
+    : "";
+  const inline = lang === "en"
+    ? ""
+    : `<nav class="desk-inline" aria-label="${esc(toolsLabel)}">${groups.map((group) => group.links).join("")}</nav>`;
+  const mobile = groups.map((group) => `<div class="menu-group"><span class="menu-label">${esc(group.label)}</span>${group.links}</div>`).join("");
+  return `<header class="site"><div class="wrap"><div class="site-bar"><a class="site-name" href="${home}">Chart &amp; Word Cloud Maker</a><div class="site-tools">${dropdowns}${inline}${renderLangs(page)}<button type="button" class="menu-button" aria-expanded="false" aria-controls="site-menu" aria-label="${esc(menuLabel)}"><span class="menu-icon" aria-hidden="true">☰</span><span class="menu-word">${esc(menuLabel)}</span></button></div></div></div><div class="menu-overlay" hidden><nav id="site-menu" class="site-menu" aria-label="${esc(toolsLabel)}"><button type="button" class="menu-close" aria-label="${esc(closeLabel)}"><span aria-hidden="true">×</span></button>${mobile}</nav></div></header>`;
 }
 
 function renderLangs(page) {

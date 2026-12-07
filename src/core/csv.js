@@ -71,12 +71,8 @@ export function parseCsv(text, delimiter) {
 }
 
 function detectDelimiter(s) {
-  const sample = s.split(/\r?\n/).slice(0, 8).join("\n");
-  const commas = (sample.match(/,/g) || []).length;
-  const semis = (sample.match(/;/g) || []).length;
-  const tabs = (sample.match(/\t/g) || []).length;
-  if (tabs > commas && tabs > semis) return "\t";
-  if (semis > commas) return ";";
+  if (s.includes("\t")) return "\t";
+  if (s.includes(";")) return ";";
   return ",";
 }
 
