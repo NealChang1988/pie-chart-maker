@@ -159,6 +159,34 @@ test("png, svg, and csv downloads for every tool", async () => {
     const parsed = parseCsv(special);
     assert.ok(parsed.some((row) => row[0] === 'Say "hi", 東京'));
     assert.ok(parsed.some((row) => row[0] === "'=1+1"));
+
+    await page.goto(`${origin}/`);
+    const dozen = Array.from({ length: 12 }, (_, i) => `S${i + 1} 1`).join("\n");
+    await page.evaluate(`(() => {
+      const area = document.querySelector("#paste-area");
+      area.value = ${JSON.stringify(dozen)};
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    await page.waitFor(`document.querySelectorAll("text.pie-legend").length === 12`);
+    const legend = await page.evaluate(`(() => {
+      const svg = document.querySelector("svg.chart-svg");
+      const nodes = [...svg.querySelectorAll("text.pie-legend")];
+      const view = svg.viewBox.baseVal;
+      const last = nodes[nodes.length - 1].getBBox();
+      return {
+        labels: nodes.map((node) => node.textContent),
+        inside: last.y + last.height <= view.y + view.height + 1,
+      };
+    })()`);
+    assert.equal(legend.labels.length, 12);
+    assert.equal(legend.inside, true);
+    for (let i = 1; i <= 12; i++) assert.ok(legend.labels.some((line) => line.startsWith(`S${i}:`)), legend.labels.join("|"));
+    await page.evaluate(`window.__downloads = []`);
+    await page.evaluate(`document.querySelector("#btn-download-svg").click()`);
+    await page.waitFor(`window.__downloads.length === 1`);
+    const exported = await page.evaluate(`window.__downloads[0].blob.text()`);
+    assert.equal((exported.match(/class="pie-legend"/g) || []).length, 12);
+    for (let i = 1; i <= 12; i++) assert.match(exported, new RegExp(`S${i}:`));
   });
   if (run?.skipped) return;
 });

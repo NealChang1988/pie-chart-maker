@@ -3,7 +3,7 @@
  */
 
 import { parseNumber } from "./parse-numbers.js";
-import { parseCsvLine } from "./csv.js";
+import { parseCsv, parseCsvLine } from "./csv.js";
 
 function splitLines(text) {
   const normalized = String(text ?? "")
@@ -88,9 +88,28 @@ function consistentCsv(lines, delimiter) {
  * @param {{locale?: string, multiSeries?: boolean}} [options]
  * @returns {{rows: string[][], skippedEmpty: number, mode: string}}
  */
+function quotedTable(text) {
+  const raw = String(text ?? "");
+  const tabular = raw.includes("\t") || raw.includes(";") || raw.includes('"');
+  if (!tabular) return null;
+  const rows = parseCsv(raw);
+  if (rows.length < 1) return null;
+  const width = rows[0].length;
+  if (width < 2) return null;
+  if (!rows.every((row) => row.length === width)) return null;
+  const sample = raw.split(/\r?\n/).slice(0, 8).join("\n");
+  const commas = (sample.match(/,/g) || []).length;
+  const semis = (sample.match(/;/g) || []).length;
+  const tabs = (sample.match(/\t/g) || []).length;
+  const mode = tabs > commas && tabs > semis ? "tab" : semis > commas ? "csv-semi" : "csv";
+  return { rows, mode };
+}
+
 export function parseBlock(text, options = {}) {
   const locale = options.locale === "de" ? "de" : "en";
+  const quoted = quotedTable(text);
   const { lines, skippedEmpty } = splitLines(text);
+  if (quoted) return { rows: quoted.rows, skippedEmpty, mode: quoted.mode };
   if (!lines.length) return { rows: [], skippedEmpty, mode: "empty" };
 
   if (lines.some((line) => line.includes("\t"))) {

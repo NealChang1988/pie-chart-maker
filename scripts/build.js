@@ -105,15 +105,23 @@ function navHref(item, lang) {
 
 function renderNav(lang, currentPath) {
   const groups = NAV.map((group) => {
-    const links = group.items.map((item) => {
+    const items = group.items.filter((item) => item.path[lang]);
+    if (!items.length) return "";
+    const links = items.map((item) => {
       const link = navHref(item, lang);
-      const label = link.english ? `${link.label} (English)` : link.label;
       const current = link.href === currentPath ? ` aria-current="page"` : "";
-      return `<a href="${esc(link.href)}"${current}>${esc(label)}</a>`;
+      return `<a href="${esc(link.href)}"${current}>${esc(link.label)}</a>`;
     }).join("");
-    return `<div class="nav-group"><span class="nav-label">${esc(group.label[lang] || group.label.en)}</span>${links}</div>`;
+    return `<div class="menu-group"><span class="menu-label">${esc(group.label[lang] || group.label.en)}</span>${links}</div>`;
   }).join("");
-  return `<nav class="nav-groups" aria-label="${esc(lang === "de" ? "Werkzeuge" : lang === "ja" ? "ツール" : "Tools")}">${groups}</nav>`;
+  const label = lang === "de" ? "Werkzeuge" : lang === "ja" ? "ツール" : "Tools";
+  return `<nav id="site-menu" class="site-menu" hidden aria-label="${esc(label)}">${groups}</nav>`;
+}
+
+function renderHeader(lang, page, currentPath) {
+  const home = lang === "de" ? "/de/" : lang === "ja" ? "/ja/" : "/";
+  const menuLabel = lang === "de" ? "Menü" : lang === "ja" ? "メニュー" : "Menu";
+  return `<header class="site"><div class="wrap"><div class="site-bar"><a class="site-name" href="${home}">Chart &amp; Word Cloud Maker</a><div class="site-tools">${renderLangs(page)}<button type="button" class="menu-button" aria-expanded="false" aria-controls="site-menu" aria-label="${esc(menuLabel)}"><span class="menu-icon" aria-hidden="true">☰</span><span class="menu-word">${esc(menuLabel)}</span></button></div></div>${renderNav(lang, currentPath)}</div></header>`;
 }
 
 function renderLangs(page) {
@@ -130,30 +138,6 @@ function renderLangs(page) {
     return `<a href="${esc(item.path)}" hreflang="${code}" lang="${code}"${current}>${label}</a>`;
   });
   return `<nav class="langs" aria-label="Language">${links.join('<span aria-hidden="true">·</span>')}</nav>`;
-}
-
-function findItem(id) {
-  for (const group of NAV) {
-    const item = group.items.find((entry) => entry.id === id);
-    if (item) return item;
-  }
-  return null;
-}
-
-function renderHome(page) {
-  if (!page.home) return "";
-  const lang = page.lang;
-  const link = (item) => {
-    const info = navHref(item, lang);
-    const label = info.english ? `${info.label} (English)` : info.label;
-    const current = info.href === page.path ? ` aria-current="page"` : "";
-    return `<li><a href="${esc(info.href)}"${current}>${esc(label)}</a></li>`;
-  };
-  const groups = NAV.map((group) => {
-    const title = group.label[lang] || group.label.en;
-    return `<div class="home-group"><h2>${esc(title)}</h2><ul>${group.items.map(link).join("")}</ul></div>`;
-  }).join("");
-  return `<nav class="home-links" aria-label="${esc(lang === "de" ? "Werkzeuge" : lang === "ja" ? "ツール" : "Tools")}">${groups}</nav>`;
 }
 
 function head(page, origin, noindex) {
@@ -212,10 +196,9 @@ function toolHtml(page, origin, noindex) {
   const faq = page.faq.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join("");
   return `${head(page, origin, noindex)}
 <body data-tool="${esc(page.tool)}" data-lang="${esc(page.lang)}" data-locale="${esc(page.locale)}">
-<header class="site"><div class="wrap"><div class="site-bar"><a class="site-name" href="${page.lang === "de" ? "/de/" : page.lang === "ja" ? "/ja/" : "/"}">Chart &amp; Word Cloud Maker</a>${renderLangs(page)}</div>${renderNav(page.lang, page.path)}</div></header>
+${renderHeader(page.lang, page, page.path)}
 <main><div class="wrap">
 <h1>${esc(page.title)}</h1>
-${renderHome(page)}
 <p class="intro">${esc(page.intro)}</p>
 <div class="tool" id="tool">
 <p class="stay">${esc(copy.stay)}</p>
@@ -246,6 +229,7 @@ ${extra}
 <nav class="related" aria-label="${esc(page.relatedTitle)}"><ul>${related}</ul></nav>
 </div></main>
 ${footer(page.lang)}
+<script type="module" src="/assets/ui/menu.js"></script>
 <script type="module" src="/assets/ui/boot.js"></script>
 </body>
 </html>`;
@@ -260,12 +244,13 @@ function infoHtml(page, origin, noindex, body) {
   };
   return `${head(shell, origin, noindex)}
 <body data-lang="en" data-locale="en">
-<header class="site"><div class="wrap"><div class="site-bar"><a class="site-name" href="/">Chart &amp; Word Cloud Maker</a>${renderLangs(shell)}</div>${renderNav("en", page.path)}</div></header>
+${renderHeader("en", shell, page.path)}
 <main><div class="wrap">
 <h1>${esc(page.title)}</h1>
 ${body}
 </div></main>
 ${footer("en")}
+<script type="module" src="/assets/ui/menu.js"></script>
 </body>
 </html>`;
 }
@@ -296,13 +281,14 @@ function notFoundHtml(origin, noindex) {
   };
   return `${head(page, origin, noindex)}
 <body data-lang="en" data-locale="en">
-<header class="site"><div class="wrap"><div class="site-bar"><a class="site-name" href="/">Chart &amp; Word Cloud Maker</a>${renderLangs(page)}</div>${renderNav("en", "/404")}</div></header>
+${renderHeader("en", page, "/404")}
 <main><div class="wrap">
 <h1>Page not found</h1>
 <p>That page is not on this site.</p>
 <p><a href="/">Back to Pie Chart Maker</a></p>
 </div></main>
 ${footer("en")}
+<script type="module" src="/assets/ui/menu.js"></script>
 </body>
 </html>`;
 }

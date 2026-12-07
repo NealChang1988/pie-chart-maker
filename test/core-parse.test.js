@@ -139,6 +139,26 @@ test("line splitter, headers, and empty rows", () => {
   ]);
 });
 
+test("quoted thousands from Sheets and Excel stay in the table", () => {
+  const sheets = "\uFEFFName,Value\r\nRent,\"1,200\"\r\nFood,\"450\"\r\n";
+  const fromSheets = parseBlock(sheets, { multiSeries: false, locale: "en" });
+  assert.equal(fromSheets.mode, "csv");
+  assert.equal(parseNumber(fromSheets.rows[1][1], "en").value, 1200);
+  assert.equal(parseNumber(fromSheets.rows[2][1], "en").value, 450);
+
+  const excelTsv = "Name\tValue\r\nRent\t1,200\r\nFood\t450\r\n";
+  const fromExcel = parseBlock(excelTsv, { multiSeries: false, locale: "en" });
+  assert.equal(fromExcel.mode, "tab");
+  assert.equal(parseNumber(fromExcel.rows[1][1], "en").value, 1200);
+  assert.equal(parseNumber(fromExcel.rows[2][1], "en").value, 450);
+
+  const excelDe = "\uFEFFName;Wert\r\nMiete;\"1.200,50\"\r\nEssen;\"3,5\"\r\n";
+  const fromDe = parseBlock(excelDe, { multiSeries: false, locale: "de" });
+  assert.equal(fromDe.mode, "csv-semi");
+  assert.equal(parseNumber(fromDe.rows[1][1], "de").value, 1200.5);
+  assert.equal(parseNumber(fromDe.rows[2][1], "de").value, 3.5);
+});
+
 test("csv export round trip, BOM, CRLF, and formula guard", () => {
   const matrix = [
     ["Name", "Value"],
