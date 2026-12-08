@@ -1116,10 +1116,25 @@ function liveSvg() {
   return document.querySelector("#tool-chart svg.chart-svg");
 }
 
+function exportSvgNode(ui) {
+  const relayout = ui.tool === "pie" || ui.tool === "line" || ui.tool === "bubble";
+  if (!relayout || !ui.lastView) return liveSvg()?.cloneNode(true) || null;
+  const host = document.createElement("div");
+  host.dataset.cssWidth = "1200";
+  host.style.cssText = "position:absolute;left:0;top:0;width:1200px;opacity:0;pointer-events:none";
+  document.body.append(host);
+  try {
+    ui.lastView.draw(host);
+    const svg = host.querySelector("svg.chart-svg");
+    return svg ? svg.cloneNode(true) : null;
+  } finally {
+    host.remove();
+  }
+}
+
 function svgMarkup(ui, transparent) {
-  const svg = liveSvg();
-  if (!svg) return "";
-  const clone = svg.cloneNode(true);
+  const clone = exportSvgNode(ui);
+  if (!clone) return "";
   clone.querySelectorAll(".chart-bg").forEach((node) => node.remove());
   if (!transparent) {
     const rect = document.createElementNS(NS, "rect");
@@ -1141,14 +1156,17 @@ function svgMarkup(ui, transparent) {
   } else {
     clone.querySelector("title").textContent = ui.state.title || "Chart";
   }
-  return new XMLSerializer().serializeToString(clone);
+  const xml = new XMLSerializer().serializeToString(clone);
+  window.__chartExportSvg = xml;
+  return xml;
 }
 
 async function chartPng(ui, transparent) {
-  const svg = liveSvg();
-  const w = Number(svg.getAttribute("width")) || 800;
-  const h = Number(svg.getAttribute("height")) || 500;
   const xml = svgMarkup(ui, transparent);
+  const parsed = new DOMParser().parseFromString(xml, "image/svg+xml");
+  const root = parsed.documentElement;
+  const w = Number(root.getAttribute("width")) || 800;
+  const h = Number(root.getAttribute("height")) || 500;
   const blob = new Blob([xml], { type: "image/svg+xml;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   try {

@@ -46,15 +46,15 @@ test("png, svg, and csv downloads for every tool", async () => {
         const ctx = canvas.getContext("2d");
         ctx.drawImage(bmp, 0, 0);
         const px = Array.from(ctx.getImageData(0, 0, 1, 1).data);
-        const svg = document.querySelector("svg.chart-svg");
+        const exp = new DOMParser().parseFromString(window.__chartExportSvg, "image/svg+xml").documentElement;
         return {
           name: item.name,
           sig: Array.from(bytes.slice(0, 8)),
           width: view.getUint32(16),
           height: view.getUint32(20),
           px,
-          drawW: Number(svg.getAttribute("width")),
-          drawH: Number(svg.getAttribute("height")),
+          drawW: Number(exp.getAttribute("width")),
+          drawH: Number(exp.getAttribute("height")),
         };
       })()`);
       assert.deepEqual(png.sig, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
