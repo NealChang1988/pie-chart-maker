@@ -175,7 +175,7 @@ header.site {
   .site-tools {
     width: 100%;
     margin-left: 0;
-    justify-content: flex-start;
+    justify-content: flex-end;
   }
 }
 
