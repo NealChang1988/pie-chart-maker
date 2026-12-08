@@ -165,6 +165,20 @@ header.site {
 
 .site-menu a { display: flex; }
 
+@media (max-width: 899px) {
+  .site-bar { flex-wrap: wrap; }
+  .site-name {
+    flex: 1 0 100%;
+    min-width: 100%;
+    white-space: nowrap;
+  }
+  .site-tools {
+    width: 100%;
+    margin-left: 0;
+    justify-content: flex-start;
+  }
+}
+
 @media (min-width: 900px) {
   .menu-button { display: none; }
   html[lang="en"] .desk-dropdowns { display: flex; }
