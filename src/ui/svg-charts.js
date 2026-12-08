@@ -126,7 +126,6 @@ export function drawPie(host, model) {
     const widest = Math.max(1, ...drawn.map((slice) => (slice.label ? textSize(svg, slice.label, 14, family).w : 1)));
     colWidth = Math.min(widest, narrow ? 230 : 250);
     radius = Math.min(168, Math.max(88, Math.floor((DRAW_W - 2 * colWidth - 56) / 2)));
-    colWidth = Math.max(120, Math.floor((DRAW_W - 2 * radius - 56) / 2));
   }
   const cx = legend === "right" ? 280 : 400;
   const cy = radius + 36;
@@ -197,6 +196,8 @@ export function drawPie(host, model) {
       if (!placed) {
         outside.push({
           text: outsideText,
+          name: slice.name || "",
+          percentText: slice.percentText || "",
           mid: a0 + sweep / 2,
         });
       }
@@ -204,7 +205,7 @@ export function drawPie(host, model) {
     angle = a1;
   }
 
-  placeOutsideLabels(svg, outside, cx, cy, radius, family, colWidth);
+  placeOutsideLabels(svg, outside, cx, cy, radius, family);
 
   if (legend === "right" || legend === "bottom") {
     const slices = model.slices || [];
@@ -228,7 +229,8 @@ export function drawPie(host, model) {
         const b = node.getBBox();
         return Math.max(max, b.y + b.height);
       }, cy + radius);
-      const startY = Math.max(cy + radius + 28, labelBottom + 18);
+      const clearance = rowH / 2 + 22;
+      const startY = Math.max(cy + radius + clearance, labelBottom + clearance);
       slices.forEach((slice, index) => {
         const col = index % cols;
         const row = Math.floor(index / cols);
@@ -281,19 +283,14 @@ function labelFitsSlice(box, cx, cy, r, r0, a0, a1) {
   });
 }
 
-function wrapLines(svg, value, size, family, maxWidth) {
-  const words = String(value).split(/\s+/).filter(Boolean);
-  const lines = [];
-  let current = "";
-  for (const word of words) {
-    const next = current ? `${current} ${word}` : word;
-    if (current && textSize(svg, next, size, family).w > maxWidth) {
-      lines.push(current);
-      current = word;
-    } else current = next;
+function outsideLines(label, name, percentText) {
+  const glued = String(label).replace(/([\d.,]+)\s+%/g, "$1\u00A0%");
+  if (percentText && String(label).trim() === String(percentText).trim()) return [glued];
+  if (name && glued.startsWith(`${name} `)) {
+    const rest = glued.slice(name.length).trim().split(/[ \t]+/).filter(Boolean).join(" · ");
+    return rest ? [name, rest] : [name];
   }
-  if (current) lines.push(current);
-  return lines.length ? lines : [String(value)];
+  return [glued];
 }
 
 function multiText(x, y, lines, opts) {
@@ -308,7 +305,7 @@ function multiText(x, y, lines, opts) {
   return node;
 }
 
-function placeOutsideLabels(svg, items, cx, cy, radius, family, maxWidth) {
+function placeOutsideLabels(svg, items, cx, cy, radius, family) {
   if (!items.length) return;
   const left = [];
   const right = [];
@@ -316,7 +313,7 @@ function placeOutsideLabels(svg, items, cx, cy, radius, family, maxWidth) {
   const layoutSide = (list, side) => {
     const sorted = list.slice().sort((a, b) => Math.sin(a.mid) - Math.sin(b.mid));
     const prepared = sorted.map((item, index) => {
-      const lines = wrapLines(svg, item.text, 14, family, maxWidth);
+      const lines = outsideLines(item.text, item.name, item.percentText);
       const node = multiText(0, 0, lines, { size: 14, family, anchor: "start" });
       node.setAttribute("visibility", "hidden");
       svg.append(node);
@@ -332,9 +329,12 @@ function placeOutsideLabels(svg, items, cx, cy, radius, family, maxWidth) {
       if (prepared[i].y < minY) prepared[i].y = minY;
     }
     if (prepared.length) {
+      const title = svg.querySelector(".chart-title");
+      const titleBottom = title ? title.getBBox().y + title.getBBox().height : 0;
+      const minTop = Math.max(12, titleBottom + Math.max(28, 12 * textScale));
       const top = prepared[0].y - prepared[0].dim.h / 2;
-      if (top < 8) {
-        const shift = 8 - top;
+      if (top < minTop) {
+        const shift = minTop - top;
         prepared.forEach((item) => { item.y += shift; });
       }
     }

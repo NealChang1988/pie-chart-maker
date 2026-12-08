@@ -169,6 +169,29 @@ test("pie, line, and bubble labels fit on the page and in exports", async () => 
           await loadPie(href, full);
           const info = await page.evaluate(CHECK);
           assertPie(info, `${href} ${width} ${full ? "full" : "percent"}`);
+          if (full && width <= 390) {
+            const clear = await page.evaluate(`(() => {
+              const svg = document.querySelector("svg.chart-svg");
+              const hit = (a, b) => {
+                const iw = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+                const ih = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+                return iw > 0.8 && ih > 0.8;
+              };
+              const labels = [...svg.querySelectorAll("text.pie-label")].map((node) => node.getBBox());
+              const blocks = [...svg.querySelectorAll("text.pie-legend, text.chart-title, rect:not(.chart-bg)")].map((node) => node.getBBox());
+              const problems = [];
+              for (const box of labels) {
+                for (const block of blocks) if (hit(box, block)) problems.push("intersect");
+              }
+              const lines = [...svg.querySelectorAll("text.pie-label")].flatMap((node) => {
+                const spans = [...node.querySelectorAll("tspan")];
+                return (spans.length ? spans : [node]).map((item) => item.textContent.trim());
+              });
+              return { problems: problems.length, lone: lines.filter((line) => line === "%" || line === "％") };
+            })()`);
+            assert.equal(clear.problems, 0, `${href} ${width} label hits legend or title`);
+            assert.deepEqual(clear.lone, [], `${href} ${width} lone percent`);
+          }
           if (width === 375 || width === 1280) await checkExport(`${href} ${width} ${full ? "full" : "percent"}`);
         }
       }
