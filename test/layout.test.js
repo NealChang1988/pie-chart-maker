@@ -174,31 +174,42 @@ test("every tool page fits a phone and a desktop window", async () => {
     await page.evaluate(`document.querySelector(".menu-close").click()`);
     assert.equal(await page.evaluate(`document.querySelector(".menu-overlay").hidden`), true);
     assert.equal(await page.evaluate(`document.querySelector("main").getBoundingClientRect().top`), phoneTop);
-    for (const href of ["/", "/de/", "/ja/", "/scatter-plot-maker/"]) {
-      await page.goto(`${origin}${href}`);
-      const header = await page.evaluate(`(() => {
-        const name = document.querySelector(".site-name");
-        const range = document.createRange();
-        range.selectNodeContents(name);
-        const nameBox = name.getBoundingClientRect();
-        const langs = document.querySelector(".langs").getBoundingClientRect();
-        const menu = document.querySelector(".menu-button").getBoundingClientRect();
-        return {
-          lines: range.getClientRects().length,
-          nameAbove: nameBox.bottom <= langs.top + 1,
-          langsShown: langs.width > 0 && langs.height > 0,
-          menuShown: menu.width > 0 && menu.height > 0,
-          sameRow: langs.top < menu.bottom && menu.top < langs.bottom,
-          scroll: document.documentElement.scrollWidth,
-          vw: document.documentElement.clientWidth,
-        };
-      })()`);
-      assert.equal(header.lines, 1, `${href} site name lines`);
-      assert.equal(header.nameAbove, true, href);
-      assert.equal(header.langsShown, true, href);
-      assert.equal(header.menuShown, true, href);
-      assert.equal(header.sameRow, true, href);
-      assert.ok(header.scroll <= header.vw + 1, `${href} scroll ${header.scroll}`);
+    for (const phoneWidth of [375, 320]) {
+      await page.setViewport(phoneWidth, 812);
+      for (const href of ["/", "/de/", "/ja/", "/scatter-plot-maker/"]) {
+        await page.goto(`${origin}${href}`);
+        const header = await page.evaluate(`(() => {
+          const name = document.querySelector(".site-name");
+          const range = document.createRange();
+          range.selectNodeContents(name);
+          const nameBox = name.getBoundingClientRect();
+          const langs = document.querySelector(".langs").getBoundingClientRect();
+          const menu = document.querySelector(".menu-button").getBoundingClientRect();
+          const wrap = document.querySelector("header.site .wrap");
+          const wrapBox = wrap.getBoundingClientRect();
+          const padRight = parseFloat(getComputedStyle(wrap).paddingRight);
+          return {
+            lines: range.getClientRects().length,
+            nameAbove: nameBox.bottom <= langs.top + 1,
+            langsShown: langs.width > 0 && langs.height > 0,
+            menuShown: menu.width > 0 && menu.height > 0,
+            sameRow: langs.top < menu.bottom && menu.top < langs.bottom,
+            langsLeft: langs.right <= menu.left + 1,
+            menuRight: menu.right,
+            contentRight: wrapBox.right - padRight,
+            scroll: document.documentElement.scrollWidth,
+            vw: document.documentElement.clientWidth,
+          };
+        })()`);
+        assert.equal(header.lines, 1, `${href} ${phoneWidth} site name lines`);
+        assert.equal(header.nameAbove, true, `${href} ${phoneWidth}`);
+        assert.equal(header.langsShown, true, `${href} ${phoneWidth}`);
+        assert.equal(header.menuShown, true, `${href} ${phoneWidth}`);
+        assert.equal(header.sameRow, true, `${href} ${phoneWidth}`);
+        assert.equal(header.langsLeft, true, `${href} ${phoneWidth}`);
+        assert.ok(Math.abs(header.menuRight - header.contentRight) <= 1, `${href} ${phoneWidth} menu ${header.menuRight} content ${header.contentRight}`);
+        assert.ok(header.scroll <= header.vw + 1, `${href} ${phoneWidth} scroll ${header.scroll}`);
+      }
     }
     await page.setViewport(1280, 800);
     await page.goto(`${origin}/`);
