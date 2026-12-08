@@ -114,14 +114,24 @@ function donutPath(cx, cy, r, r0, a0, a1) {
 export function drawPie(host, model) {
   const svg = createChartSvg();
   mount(host, svg, model);
+  const family = model.fontFamily;
+  const drawn = (model.slices || []).filter((slice) => slice.value > 0);
+  const fullOutside = drawn.some((slice) => slice.label && slice.label !== slice.percentText);
+  const narrow = chartCssWidth(host) < 700;
   let legend = model.legend || "none";
-  if (legend === "right" && (host.clientWidth || DRAW_W) < 700) legend = "bottom";
+  if (legend === "right" && (narrow || fullOutside || (host.clientWidth || DRAW_W) < 700)) legend = "bottom";
+  let radius = 168;
+  let colWidth = 220;
+  if (fullOutside || narrow) {
+    const widest = Math.max(1, ...drawn.map((slice) => (slice.label ? textSize(svg, slice.label, 14, family).w : 1)));
+    colWidth = Math.min(widest, narrow ? 230 : 250);
+    radius = Math.min(168, Math.max(88, Math.floor((DRAW_W - 2 * colWidth - 56) / 2)));
+    colWidth = Math.max(120, Math.floor((DRAW_W - 2 * radius - 56) / 2));
+  }
   const cx = legend === "right" ? 280 : 400;
-  const cy = legend === "bottom" ? 210 : 255;
-  const radius = 168;
+  const cy = radius + 36;
   const hole = Math.max(0, Math.min(80, Number(model.hole) || 0));
   const inner = radius * (hole / 100);
-  const drawn = (model.slices || []).filter((slice) => slice.value > 0);
   let angle = -Math.PI / 2 + ((Number(model.start) || 0) * Math.PI) / 180;
   const outside = [];
   const insideNodes = [];
@@ -188,14 +198,13 @@ export function drawPie(host, model) {
         outside.push({
           text: outsideText,
           mid: a0 + sweep / 2,
-          dim: textSize(svg, outsideText, 14, model.fontFamily),
         });
       }
     }
     angle = a1;
   }
 
-  placeOutsideLabels(svg, outside, cx, cy, radius, model.fontFamily);
+  placeOutsideLabels(svg, outside, cx, cy, radius, family, colWidth);
 
   if (legend === "right" || legend === "bottom") {
     const slices = model.slices || [];
@@ -214,7 +223,12 @@ export function drawPie(host, model) {
     } else {
       const cols = 14 * textScale * 16 > 360 ? 1 : 2;
       const colW = DRAW_W / cols;
-      const startY = cy + radius + 36;
+      const outs = [...svg.querySelectorAll("text.pie-label-out")];
+      const labelBottom = outs.reduce((max, node) => {
+        const b = node.getBBox();
+        return Math.max(max, b.y + b.height);
+      }, cy + radius);
+      const startY = Math.max(cy + radius + 28, labelBottom + 18);
       slices.forEach((slice, index) => {
         const col = index % cols;
         const row = Math.floor(index / cols);
@@ -229,8 +243,7 @@ export function drawPie(host, model) {
     }
     extendSvg(svg, maxY + rowH * 0.65);
   }
-  dropCrowdedCallouts(svg);
-  dropLabelsOutside(svg);
+  includeCallouts(svg);
   return svg;
 }
 
@@ -268,68 +281,123 @@ function labelFitsSlice(box, cx, cy, r, r0, a0, a1) {
   });
 }
 
-function placeOutsideLabels(svg, items, cx, cy, radius, family) {
+function wrapLines(svg, value, size, family, maxWidth) {
+  const words = String(value).split(/\s+/).filter(Boolean);
+  const lines = [];
+  let current = "";
+  for (const word of words) {
+    const next = current ? `${current} ${word}` : word;
+    if (current && textSize(svg, next, size, family).w > maxWidth) {
+      lines.push(current);
+      current = word;
+    } else current = next;
+  }
+  if (current) lines.push(current);
+  return lines.length ? lines : [String(value)];
+}
+
+function multiText(x, y, lines, opts) {
+  const node = text(x, y, "", opts);
+  const lineH = (opts.size || 14) * textScale * 1.2;
+  const start = y - ((lines.length - 1) * lineH) / 2;
+  lines.forEach((line, index) => {
+    const span = el("tspan", { x, y: start + index * lineH });
+    span.textContent = line;
+    node.append(span);
+  });
+  return node;
+}
+
+function placeOutsideLabels(svg, items, cx, cy, radius, family, maxWidth) {
   if (!items.length) return;
   const left = [];
   const right = [];
-  for (const item of items) {
-    (Math.cos(item.mid) >= 0 ? right : left).push(item);
-  }
-  const pack = (list, side) => {
+  for (const item of items) (Math.cos(item.mid) >= 0 ? right : left).push(item);
+  const layoutSide = (list, side) => {
     const sorted = list.slice().sort((a, b) => Math.sin(a.mid) - Math.sin(b.mid));
-    const total = sorted.reduce((sum, item) => sum + item.dim.h, 0) + Math.max(0, sorted.length - 1) * 10;
-    let y = cy - total / 2;
-    return sorted.map((item) => {
-      const cyLabel = y + item.dim.h / 2;
-      y += item.dim.h + 10;
-      const x = side === "right" ? cx + radius + 18 : cx - radius - 18;
-      return { ...item, x, y: cyLabel, anchor: side === "right" ? "start" : "end" };
+    const prepared = sorted.map((item, index) => {
+      const lines = wrapLines(svg, item.text, 14, family, maxWidth);
+      const node = multiText(0, 0, lines, { size: 14, family, anchor: "start" });
+      node.setAttribute("visibility", "hidden");
+      svg.append(node);
+      const box = node.getBBox();
+      node.remove();
+      const [ox, oy] = polar(cx, cy, radius + 14, item.mid);
+      return { ...item, lines, dim: { w: box.width, h: box.height }, ox, oy, index };
     });
+    prepared.forEach((item) => { item.y = item.oy; });
+    for (let i = 1; i < prepared.length; i++) {
+      const prev = prepared[i - 1];
+      const minY = prev.y + (prev.dim.h + prepared[i].dim.h) / 2 + 8;
+      if (prepared[i].y < minY) prepared[i].y = minY;
+    }
+    if (prepared.length) {
+      const top = prepared[0].y - prepared[0].dim.h / 2;
+      if (top < 8) {
+        const shift = 8 - top;
+        prepared.forEach((item) => { item.y += shift; });
+      }
+    }
+    return prepared.map((item) => ({
+      ...item,
+      x: side === "right" ? cx + radius + 22 : cx - radius - 22,
+      anchor: side === "right" ? "start" : "end",
+      side,
+    }));
   };
-  for (const item of [...pack(left, "left"), ...pack(right, "right")]) {
+  for (const item of [...layoutSide(left, "left"), ...layoutSide(right, "right")]) {
     const [fx, fy] = polar(cx, cy, radius, item.mid);
+    const laneX = item.side === "right"
+      ? item.x - 8 - item.index * 5
+      : item.x + 8 + item.index * 5;
+    const pts = [[fx, fy], [item.ox, item.oy]];
+    if (Math.abs(item.ox - laneX) > 0.5 || Math.abs(item.oy - item.y) > 0.5) {
+      pts.push([laneX, item.oy]);
+      if (Math.abs(item.oy - item.y) > 0.5) pts.push([laneX, item.y]);
+    }
+    if (Math.abs(laneX - item.x) > 0.5) pts.push([item.x, item.y]);
     const group = el("g", { class: "pie-callout" });
-    const leader = el("line", {
+    const leader = el("polyline", {
       class: "pie-leader",
-      x1: fx, y1: fy, x2: item.x, y2: item.y,
-      stroke: "#1B1A17", "stroke-width": 1,
+      points: pts.map((point) => `${point[0]},${point[1]}`).join(" "),
+      fill: "none",
+      stroke: "#1B1A17",
+      "stroke-width": 1,
     });
-    const node = text(item.x, item.y, item.text, { anchor: item.anchor, size: 14, family });
+    const node = multiText(item.x, item.y, item.lines, { anchor: item.anchor, size: 14, family });
     node.setAttribute("class", "pie-label pie-label-out");
     group.append(leader, node);
     svg.append(group);
   }
 }
 
-function dropCrowdedCallouts(svg) {
-  const legend = [...svg.querySelectorAll(".pie-legend")].map((node) => node.getBBox());
-  const labels = () => [...svg.querySelectorAll("text.pie-label")];
-  let guard = 0;
-  while (guard++ < 30) {
-    const outside = [...svg.querySelectorAll("text.pie-label-out")];
-    let removed = false;
-    for (const node of outside) {
-      const box = node.getBBox();
-      const hitsLabel = labels().some((other) => other !== node && boxesOverlap(box, other.getBBox()));
-      const hitsLegend = legend.some((area) => boxesOverlap(box, area));
-      if (hitsLabel || hitsLegend) {
-        node.parentElement?.remove();
-        removed = true;
-        break;
-      }
-    }
-    if (!removed) break;
-  }
-}
-
-function dropLabelsOutside(svg) {
+function includeCallouts(svg) {
   const box = svg.viewBox.baseVal;
-  const right = box.x + box.width;
-  const bottom = box.y + box.height;
-  for (const node of [...svg.querySelectorAll("text.pie-label-out")]) {
+  let minX = box.x;
+  let minY = box.y;
+  let maxX = box.x + box.width;
+  let maxY = box.y + box.height;
+  for (const node of svg.querySelectorAll("text.pie-label-out, .pie-leader")) {
     const b = node.getBBox();
-    const inside = b.x >= box.x + 1 && b.y >= box.y + 1 && b.x + b.width <= right - 1 && b.y + b.height <= bottom - 1;
-    if (!inside) node.parentElement?.remove();
+    minX = Math.min(minX, b.x - 6);
+    minY = Math.min(minY, b.y - 6);
+    maxX = Math.max(maxX, b.x + b.width + 6);
+    maxY = Math.max(maxY, b.y + b.height + 6);
+  }
+  if (minX >= box.x - 0.5 && minY >= box.y - 0.5 && maxX <= box.x + box.width + 0.5 && maxY <= box.y + box.height + 0.5) return;
+  const w = maxX - minX;
+  const h = maxY - minY;
+  svg.setAttribute("viewBox", `${minX} ${minY} ${w} ${h}`);
+  svg.setAttribute("width", String(Math.round(Math.max(w, box.width))));
+  svg.setAttribute("height", String(Math.round(h)));
+  svg.setAttribute("data-draw-w", String(Math.round(w)));
+  svg.setAttribute("data-draw-h", String(Math.round(h)));
+  const bg = svg.querySelector(".chart-bg");
+  if (bg) {
+    bg.setAttribute("x", String(minX));
+    bg.setAttribute("y", String(minY));
+    bg.setAttribute("width", String(w));
+    bg.setAttribute("height", String(h));
   }
 }
 
@@ -343,6 +411,45 @@ function extendSvg(svg, bottom) {
   svg.setAttribute("data-draw-h", String(Math.round(needed)));
   const bg = svg.querySelector(".chart-bg");
   if (bg) bg.setAttribute("height", String(needed));
+}
+
+function placeCategoryLabels(svg, labels, xAt, y, family) {
+  const n = labels.length;
+  if (!n) return;
+  const size = 14;
+  const gap = 6;
+  const kept = [];
+  const vb = () => svg.viewBox.baseVal;
+  const fits = (box) => {
+    const view = vb();
+    if (box.x < view.x - 0.5 || box.y < view.y - 0.5) return false;
+    if (box.x + box.width > view.x + view.width + 0.5) return false;
+    if (box.y + box.height > view.y + view.height + 0.5) return false;
+    return kept.every((prev) => {
+      const other = prev.getBBox();
+      const iw = Math.min(box.x + box.width + gap, other.x + other.width) - Math.max(box.x - gap, other.x);
+      const ih = Math.min(box.y + box.height, other.y + other.height) - Math.max(box.y, other.y);
+      return !(iw > 0 && ih > 0);
+    });
+  };
+  const commit = (index, anchor, x) => {
+    const node = text(x, y, labels[index], { size, family, anchor });
+    svg.append(node);
+    const box = node.getBBox();
+    if (!fits(box)) {
+      node.remove();
+      return false;
+    }
+    node.setAttribute("class", index === n - 1 ? "axis-label axis-label-last" : "axis-label");
+    kept.push(node);
+    return true;
+  };
+  const view = vb();
+  if (!commit(n - 1, "end", xAt(n - 1))) commit(n - 1, "end", view.x + view.width - 4);
+  if (n > 1) {
+    if (!commit(0, "middle", xAt(0))) commit(0, "start", Math.max(xAt(0), view.x + 4));
+  }
+  for (let index = 1; index < n - 1; index++) commit(index, "middle", xAt(index));
 }
 
 function plotBox(horizontal) {
@@ -492,16 +599,7 @@ export function drawLine(host, model) {
   svg.append(el("line", { x1: plot.l, y1: plot.t, x2: plot.l, y2: plot.b, stroke: "#1B1A17", "stroke-width": 1.5 }));
   const n = model.labels?.length || 0;
   const xAt = (index) => (n <= 1 ? (plot.l + plot.r) / 2 : plot.l + (index * (plot.r - plot.l)) / (n - 1));
-  model.labels?.forEach((label, index) => {
-    const last = index === n - 1 && n > 1;
-    const node = text(xAt(index), plot.b + 22, label, {
-      size: 14,
-      family: model.fontFamily,
-      anchor: last ? "end" : "middle",
-    });
-    node.setAttribute("class", last ? "axis-label axis-label-last" : "axis-label");
-    svg.append(node);
-  });
+  placeCategoryLabels(svg, model.labels || [], xAt, plot.b + 22, model.fontFamily);
   (model.series || []).forEach((series) => {
     for (const segment of series.segments) {
       if (segment.length < 2) continue;

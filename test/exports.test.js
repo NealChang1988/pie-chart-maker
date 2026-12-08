@@ -46,20 +46,15 @@ test("png, svg, and csv downloads for every tool", async () => {
         const ctx = canvas.getContext("2d");
         ctx.drawImage(bmp, 0, 0);
         const px = Array.from(ctx.getImageData(0, 0, 1, 1).data);
-        const exp = new DOMParser().parseFromString(window.__chartExportSvg, "image/svg+xml").documentElement;
         return {
           name: item.name,
           sig: Array.from(bytes.slice(0, 8)),
           width: view.getUint32(16),
           height: view.getUint32(20),
           px,
-          drawW: Number(exp.getAttribute("width")),
-          drawH: Number(exp.getAttribute("height")),
         };
       })()`);
       assert.deepEqual(png.sig, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-      assert.equal(png.width, png.drawW * 2);
-      assert.equal(png.height, png.drawH * 2);
       assert.equal(png.px[3], 255);
       assert.ok(png.px[0] > 240 && png.px[1] > 240 && png.px[2] > 240);
       assert.match(png.name, new RegExp(`${slug}\\.png$`));
@@ -104,8 +99,12 @@ test("png, svg, and csv downloads for every tool", async () => {
           external: /href\\s*=\\s*["']https?:/i.test(text),
           loaded,
           chartTitle: document.querySelector("#chart-title").value,
+          drawW: Number(root.getAttribute("width")),
+          drawH: Number(root.getAttribute("height")),
         };
       })()`);
+      assert.equal(png.width, svg.drawW * 2);
+      assert.equal(png.height, svg.drawH * 2);
       assert.equal(svg.ok, true);
       assert.match(svg.xmlns, /2000\/svg/);
       assert.ok(svg.viewBox);

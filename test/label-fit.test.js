@@ -55,6 +55,31 @@ const CHECK = `(() => {
     if (!fits) problems.push("outside slice " + labels[i].text);
   }
   const legend = [...svg.querySelectorAll("text.pie-legend")].map((node) => node.textContent);
+  const orient = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+  const crosses = (a, b, c, d) => {
+    const o1 = orient(a, b, c);
+    const o2 = orient(a, b, d);
+    const o3 = orient(c, d, a);
+    const o4 = orient(c, d, b);
+    return ((o1 > 0 && o2 < 0) || (o1 < 0 && o2 > 0)) && ((o3 > 0 && o4 < 0) || (o3 < 0 && o4 > 0));
+  };
+  const leaders = [...svg.querySelectorAll(".pie-leader")].map((node) => (
+    (node.getAttribute("points") || "").trim().split(/\\s+/).map((pair) => {
+      const [x, y] = pair.split(",").map(Number);
+      return { x, y };
+    })
+  ));
+  const segments = [];
+  for (const pts of leaders) {
+    for (let i = 1; i < pts.length; i++) segments.push([pts[i - 1], pts[i]]);
+  }
+  for (let i = 0; i < segments.length; i++) {
+    for (let j = i + 1; j < segments.length; j++) {
+      if (crosses(segments[i][0], segments[i][1], segments[j][0], segments[j][1])) {
+        problems.push("leader cross");
+      }
+    }
+  }
   return { ok: problems.length === 0, problems, legend, count: labels.length };
 })()`;
 
@@ -105,14 +130,22 @@ test("pie, line, and bubble labels fit on the page and in exports", async () => 
         const result = ${CHECK};
         imported.replaceWith(live);
         holder.remove();
-        return result;
+        const root = new DOMParser().parseFromString(text, "image/svg+xml").documentElement;
+        return { ...result, text, drawW: Number(root.getAttribute("width")), drawH: Number(root.getAttribute("height")) };
       })()`);
       assertPie(svgInfo, `${where} svg`);
+      if (where.includes("full")) assert.ok(svgInfo.count >= 4, `${where} kept ${svgInfo.count}`);
       await page.evaluate(`window.__downloads = []`);
       await page.evaluate(`document.querySelector("#btn-download-png").click()`);
-      await page.waitFor(`window.__downloads.length === 1 && window.__chartExportSvg`);
-      const pngInfo = await page.evaluate(`(() => {
-        const imported = document.importNode(new DOMParser().parseFromString(window.__chartExportSvg, "image/svg+xml").documentElement, true);
+      await page.waitFor(`window.__downloads.length === 1`);
+      const pngSize = await page.evaluate(`(async () => {
+        const bmp = await createImageBitmap(window.__downloads[0].blob);
+        return { width: bmp.width, height: bmp.height };
+      })()`);
+      assert.equal(pngSize.width, svgInfo.drawW * 2, where);
+      assert.equal(pngSize.height, svgInfo.drawH * 2, where);
+      const pngInfo = await page.evaluate(`((source) => {
+        const imported = document.importNode(new DOMParser().parseFromString(source, "image/svg+xml").documentElement, true);
         const holder = document.createElement("div");
         holder.style.cssText = "position:absolute;left:0;top:0;width:1200px";
         holder.append(imported);
@@ -124,8 +157,9 @@ test("pie, line, and bubble labels fit on the page and in exports", async () => 
         imported.replaceWith(live);
         holder.remove();
         return result;
-      })()`);
+      })(${JSON.stringify(svgInfo.text)})`);
       assertPie(pngInfo, `${where} png`);
+      if (where.includes("full")) assert.ok(pngInfo.count >= 4, `${where} png kept ${pngInfo.count}`);
     }
 
     for (const width of [390, 375, 320, 1280]) {
@@ -145,15 +179,27 @@ test("pie, line, and bubble labels fit on the page and in exports", async () => 
           const svg = document.querySelector("svg.chart-svg");
           const node = svg.querySelector(".axis-label-last");
           const vb = svg.viewBox.baseVal;
+          const labels = [...svg.querySelectorAll(".axis-label")].map((item) => ({ text: item.textContent, box: item.getBBox() }));
           const box = node.getBBox();
           const inside = box.x >= vb.x - 0.6 && box.y >= vb.y - 0.6
             && box.x + box.width <= vb.x + vb.width + 0.6
             && box.y + box.height <= vb.y + vb.height + 0.6;
-          return { text: node.textContent, inside };
+          const problems = [];
+          for (let i = 0; i < labels.length; i++) {
+            for (let j = i + 1; j < labels.length; j++) {
+              const a = labels[i].box;
+              const b = labels[j].box;
+              const iw = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+              const ih = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+              if (iw > 0.5 && ih > 0.5) problems.push(labels[i].text + "/" + labels[j].text + " " + iw.toFixed(1));
+            }
+          }
+          return { text: node.textContent, inside, problems };
         })()`);
         const expected = href.includes("/ja/") ? "第5週" : "Week 5";
         assert.equal(line.text, expected, href);
         assert.equal(line.inside, true, `${href} ${width}`);
+        assert.deepEqual(line.problems, [], `${href} ${width} ${line.problems.join(" | ")}`);
       }
       await page.goto(`${origin}/bubble-chart-maker/`);
       await page.waitFor(`document.querySelector("text.bubble-label")`);

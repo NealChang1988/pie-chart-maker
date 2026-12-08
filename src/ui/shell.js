@@ -1156,9 +1156,7 @@ function svgMarkup(ui, transparent) {
   } else {
     clone.querySelector("title").textContent = ui.state.title || "Chart";
   }
-  const xml = new XMLSerializer().serializeToString(clone);
-  window.__chartExportSvg = xml;
-  return xml;
+  return new XMLSerializer().serializeToString(clone);
 }
 
 async function chartPng(ui, transparent) {
