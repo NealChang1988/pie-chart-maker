@@ -1114,8 +1114,7 @@ function liveSvg() {
 }
 
 function exportSvgNode(ui) {
-  const relayout = ui.tool === "pie" || ui.tool === "line" || ui.tool === "bubble";
-  if (!relayout || !ui.lastView) return liveSvg()?.cloneNode(true) || null;
+  if (!ui.lastView || typeof ui.lastView.draw !== "function") return liveSvg()?.cloneNode(true) || null;
   const host = document.createElement("div");
   host.dataset.cssWidth = "1200";
   host.style.cssText = "position:absolute;left:0;top:0;width:1200px;opacity:0;pointer-events:none";
@@ -1123,7 +1122,8 @@ function exportSvgNode(ui) {
   try {
     ui.lastView.draw(host);
     const svg = host.querySelector("svg.chart-svg");
-    return svg ? svg.cloneNode(true) : null;
+    if (svg) return svg.cloneNode(true);
+    return liveSvg()?.cloneNode(true) || null;
   } finally {
     host.remove();
   }
