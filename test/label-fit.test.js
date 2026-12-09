@@ -237,6 +237,15 @@ test("pie, line, and bubble labels fit on the page and in exports", async () => 
           const ih = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
           return iw > 0.8 && ih > 0.8;
         };
+        for (const circle of svg.querySelectorAll("circle.bubble")) {
+          const cx = Number(circle.getAttribute("cx"));
+          const cy = Number(circle.getAttribute("cy"));
+          const r = Number(circle.getAttribute("r"));
+          const pad = 2;
+          if (cx - r < vb.x + pad || cy - r < vb.y + pad || cx + r > vb.x + vb.width - pad || cy + r > vb.y + vb.height - pad) {
+            problems.push("bubble edge");
+          }
+        }
         for (let i = 0; i < boxes.length; i++) {
           const box = boxes[i].box;
           const inside = box.x >= vb.x - 0.6 && box.y >= vb.y - 0.6

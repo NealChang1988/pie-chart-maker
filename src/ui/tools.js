@@ -779,6 +779,7 @@ function evalBubble(state, locale, lang) {
         title: state.title, subtitle: state.subtitle, aria, fontFamily: fontOf(state.settings), background: state.settings.background,
         points: drawn, xAxis: computed.xAxis, yAxis: computed.yAxis, showNames: state.settings.showNames !== false,
         grid: state.settings.grid !== false, axisX: state.settings.axisX, axisY: state.settings.axisY,
+        zeroBase: state.settings.yStart !== "auto",
       });
     },
   });

@@ -306,7 +306,80 @@ export function drawPie(host, model) {
     extendSvg(svg, maxY + rowH * 0.65);
   }
   includeCallouts(svg);
+  if (host.dataset.export === "1") balancePieExport(svg);
   return svg;
+}
+
+function unionBox(nodes) {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const node of nodes) {
+    const box = node.getBBox();
+    if (!(box.width || box.height)) continue;
+    minX = Math.min(minX, box.x);
+    minY = Math.min(minY, box.y);
+    maxX = Math.max(maxX, box.x + box.width);
+    maxY = Math.max(maxY, box.y + box.height);
+  }
+  if (!Number.isFinite(minX)) return null;
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
+function nudge(node, dx, dy) {
+  const x = Number(node.getAttribute("x"));
+  const y = Number(node.getAttribute("y"));
+  if (Number.isFinite(x)) node.setAttribute("x", String(x + dx));
+  if (Number.isFinite(y)) node.setAttribute("y", String(y + dy));
+  for (const child of node.children) {
+    if (child.localName === "tspan") nudge(child, dx, dy);
+  }
+}
+
+function balancePieExport(svg) {
+  const pie = unionBox([...svg.querySelectorAll("circle.pie-slice, path.pie-slice")]);
+  const legends = [...svg.querySelectorAll("text.pie-legend")];
+  const swatches = [...svg.querySelectorAll("rect:not(.chart-bg)")];
+  if (pie && legends.length) {
+    const legendBox = unionBox([...legends, ...swatches]);
+    const pieMid = pie.x + pie.width / 2;
+    if (legendBox && legendBox.x >= pieMid) {
+      const rights = [...svg.querySelectorAll("text.pie-label-out, .pie-leader")].filter((node) => {
+        const box = node.getBBox();
+        return box.x + box.width / 2 >= pieMid;
+      });
+      const rightEdge = rights.reduce((max, node) => {
+        const box = node.getBBox();
+        return Math.max(max, box.x + box.width);
+      }, pie.x + pie.width);
+      const dx = rightEdge + 24 - legendBox.x;
+      let dy = (pie.y + pie.height / 2) - (legendBox.y + legendBox.height / 2);
+      const headings = [...svg.querySelectorAll(".chart-title, .chart-subtitle")];
+      const titleBottom = headings.reduce((max, node) => Math.max(max, node.getBBox().y + node.getBBox().height), pie.y);
+      if (legendBox.y + dy < titleBottom + 14) dy += titleBottom + 14 - (legendBox.y + dy);
+      for (const node of [...legends, ...swatches]) nudge(node, dx, dy);
+    }
+  }
+  const box = unionBox([...svg.querySelectorAll("text, circle.pie-slice, path.pie-slice, rect:not(.chart-bg), polyline.pie-leader")]);
+  if (!box) return;
+  const pad = 16;
+  const x = box.x - pad;
+  const y = box.y - pad;
+  const w = box.width + pad * 2;
+  const h = box.height + pad * 2;
+  svg.setAttribute("viewBox", `${x} ${y} ${w} ${h}`);
+  svg.setAttribute("width", String(Math.round(w)));
+  svg.setAttribute("height", String(Math.round(h)));
+  svg.setAttribute("data-draw-w", String(Math.round(w)));
+  svg.setAttribute("data-draw-h", String(Math.round(h)));
+  const bg = svg.querySelector(".chart-bg");
+  if (bg) {
+    bg.setAttribute("x", String(x));
+    bg.setAttribute("y", String(y));
+    bg.setAttribute("width", String(w));
+    bg.setAttribute("height", String(h));
+  }
 }
 
 function textSize(svg, value, size, family) {
@@ -987,23 +1060,64 @@ function placeBubbleName(svg, spec) {
   }
 }
 
+function paddedBubbleAxes(model, plot, family, svg) {
+  const points = model.points || [];
+  const xAxis = model.xAxis;
+  const yAxis = model.yAxis;
+  if (!points.length || !xAxis || !yAxis) return { xAxis, yAxis };
+  const maxR = Math.max(0, ...points.map((point) => point.radius || 0));
+  let beside = 10;
+  if (model.showNames !== false) {
+    for (const point of points) {
+      if (!point.name) continue;
+      const dim = textSize(svg, point.name, 13, family);
+      if (dim.w > point.radius * 1.65 || dim.h > point.radius * 1.45) beside = Math.max(beside, dim.w + 16);
+    }
+  }
+  const padPx = maxR + beside;
+  const zeroBase = model.zeroBase !== false;
+  const grow = (values, spanPx) => {
+    const dataMin = Math.min(...values);
+    const dataMax = Math.max(...values);
+    let next = niceAxis({ min: dataMin, max: dataMax, zeroBase });
+    for (let pass = 0; pass < 4; pass++) {
+      const span = Math.max(next.max - next.min, 1e-6);
+      const pad = padPx * span / Math.max(spanPx, 1);
+      next = niceAxis({ min: dataMin - pad, max: dataMax + pad, zeroBase });
+    }
+    return next;
+  };
+  return {
+    xAxis: grow(points.map((point) => point.x), plot.r - plot.l),
+    yAxis: grow(points.map((point) => point.y), plot.b - plot.t),
+  };
+}
+
 export function drawBubble(host, model) {
   const svg = createChartSvg();
   mount(host, svg, model);
   const family = model.fontFamily;
-  const yLabels = (model.yAxis?.ticks || []).map((tick) => formatFixedTrim(tick, 2));
-  const xLabels = (model.xAxis?.ticks || []).map((tick) => formatFixedTrim(tick, 2));
-  const plot = verticalPlot(svg, yLabels, family, {
-    xSample: longestLabel(xLabels),
-    xSize: 13,
-    tickSize: 13,
-    minDrop: 20,
-    l: 70, t: 36, r: 760, b: 450,
-  });
+  let xAxis = model.xAxis;
+  let yAxis = model.yAxis;
+  let plot = null;
+  for (let pass = 0; pass < 2; pass++) {
+    const yLabels = (yAxis?.ticks || []).map((tick) => formatFixedTrim(tick, 2));
+    const xLabels = (xAxis?.ticks || []).map((tick) => formatFixedTrim(tick, 2));
+    plot = verticalPlot(svg, yLabels, family, {
+      xSample: longestLabel(xLabels),
+      xSize: 13,
+      tickSize: 13,
+      minDrop: 20,
+      l: 70, t: 36, r: 760, b: 450,
+    });
+    const padded = paddedBubbleAxes({ ...model, xAxis, yAxis }, plot, family, svg);
+    xAxis = padded.xAxis;
+    yAxis = padded.yAxis;
+  }
   extendSvg(svg, plot.xY + plot.xH / 2 + 10);
-  if (model.grid) drawGrid(svg, model.yAxis, plot, false, family);
-  for (const tick of model.xAxis.ticks) {
-    const node = text(xOf(tick, model.xAxis, plot), plot.xY, formatFixedTrim(tick, 2), { size: 13, family });
+  if (model.grid) drawGrid(svg, yAxis, plot, false, family);
+  for (const tick of xAxis.ticks) {
+    const node = text(xOf(tick, xAxis, plot), plot.xY, formatFixedTrim(tick, 2), { size: 13, family });
     node.setAttribute("class", "axis-x");
     svg.append(node);
   }
@@ -1012,8 +1126,8 @@ export function drawBubble(host, model) {
   model.points.forEach((point, index) => {
     const circle = el("circle", {
       class: "bubble",
-      cx: xOf(point.x, model.xAxis, plot),
-      cy: yOf(point.y, model.yAxis, plot),
+      cx: xOf(point.x, xAxis, plot),
+      cy: yOf(point.y, yAxis, plot),
       r: point.radius,
       fill: point.color,
       "fill-opacity": 0.55,
@@ -1024,8 +1138,8 @@ export function drawBubble(host, model) {
     if (model.showNames && point.name) {
       placeBubbleName(svg, {
         name: point.name,
-        cx: xOf(point.x, model.xAxis, plot),
-        cy: yOf(point.y, model.yAxis, plot),
+        cx: xOf(point.x, xAxis, plot),
+        cy: yOf(point.y, yAxis, plot),
         r: point.radius,
         ink: point.ink,
         family: model.fontFamily,
