@@ -1113,11 +1113,19 @@ function liveSvg() {
   return document.querySelector("#tool-chart svg.chart-svg");
 }
 
+const WIDE_EXPORT_TOOLS = new Set(["pie", "line", "bubble"]);
+// 1280 desktop chart: clientWidth is 661, which sets the font scale. The painted box is the unrounded content width.
+const DESKTOP_CHART_WIDTH = "661";
+const DESKTOP_CHART_BOX = "661.421875";
+
 function exportSvgNode(ui) {
   if (!ui.lastView || typeof ui.lastView.draw !== "function") return liveSvg()?.cloneNode(true) || null;
+  const wide = WIDE_EXPORT_TOOLS.has(ui.tool);
+  const cssWidth = wide ? "1200" : DESKTOP_CHART_WIDTH;
+  const box = wide ? "1200" : DESKTOP_CHART_BOX;
   const host = document.createElement("div");
-  host.dataset.cssWidth = "1200";
-  host.style.cssText = "position:absolute;left:0;top:0;width:1200px;opacity:0;pointer-events:none";
+  host.dataset.cssWidth = cssWidth;
+  host.style.cssText = `position:absolute;left:0;top:0;width:${box}px;opacity:0;pointer-events:none`;
   document.body.append(host);
   try {
     ui.lastView.draw(host);
