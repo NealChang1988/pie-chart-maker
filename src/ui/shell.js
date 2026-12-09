@@ -1124,6 +1124,7 @@ function exportSvgNode(ui) {
   const cssWidth = wide ? "1200" : DESKTOP_CHART_WIDTH;
   const box = wide ? "1200" : DESKTOP_CHART_BOX;
   const host = document.createElement("div");
+  host.dataset.export = "1";
   host.dataset.cssWidth = cssWidth;
   host.style.cssText = `position:absolute;left:0;top:0;width:${box}px;opacity:0;pointer-events:none`;
   document.body.append(host);
