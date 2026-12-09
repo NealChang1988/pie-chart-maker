@@ -44,15 +44,73 @@ export function createChartSvg(w = DRAW_W, h = DRAW_H) {
   });
 }
 
+function fitHeading(svg, value, family) {
+  const maxWidth = DRAW_W - 48;
+  const raw = String(value);
+  const trimmed = raw.trim();
+  if (!trimmed) return { lines: [raw], size: 22 };
+  const lead = raw.length - raw.trimStart().length;
+  const splits = [];
+  const gap = /\s+/g;
+  let match;
+  while ((match = gap.exec(trimmed))) {
+    const rightStart = match.index + match[0].length;
+    if (match.index > 0 && rightStart < trimmed.length) splits.push(lead + rightStart);
+  }
+  const attempt = (size) => {
+    if (textSize(svg, raw, size, family).w <= maxWidth) return [raw];
+    let best = null;
+    let bestDiff = Infinity;
+    for (const cut of splits) {
+      const left = raw.slice(0, cut);
+      const right = raw.slice(cut);
+      const lw = textSize(svg, left, size, family).w;
+      const rw = textSize(svg, right, size, family).w;
+      if (lw <= maxWidth && rw <= maxWidth && Math.abs(lw - rw) < bestDiff) {
+        bestDiff = Math.abs(lw - rw);
+        best = [left, right];
+      }
+    }
+    return best;
+  };
+  const atFull = attempt(22);
+  if (atFull) return { lines: atFull, size: 22 };
+  let lo = 1;
+  let hi = 21;
+  let size = 1;
+  let lines = null;
+  while (lo <= hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const found = attempt(mid);
+    if (found) {
+      lines = found;
+      size = mid;
+      lo = mid + 1;
+    } else hi = mid - 1;
+  }
+  if (!lines) {
+    size = 1;
+    while (textSize(svg, raw, size, family).w > maxWidth && size > 0.05) size *= 0.75;
+    lines = [raw];
+  }
+  return { lines, size };
+}
+
 function mount(host, svg, model) {
   textScale = readableScale(host);
-  const head = ((model.title ? 36 : 0) + (model.subtitle ? 26 : 0)) * textScale;
+  host.replaceChildren(svg);
+  host.classList.toggle("is-transparent", model.background === "transparent");
+  const family = model.fontFamily;
+  const titleLayout = model.title ? fitHeading(svg, model.title, family) : null;
+  const twoLines = !!(titleLayout && titleLayout.lines.length > 1);
+  const lineH = titleLayout ? titleLayout.size * textScale * 1.2 : 0;
+  const block = titleLayout ? titleLayout.lines.length * lineH : 0;
+  const titleHead = !titleLayout ? 0 : (twoLines ? 8 * textScale + block + 16 * textScale : 36 * textScale);
+  const head = titleHead + (model.subtitle ? 26 * textScale : 0);
   const height = DRAW_H + head;
   svg.setAttribute("viewBox", `0 ${-head} ${DRAW_W} ${height}`);
   svg.setAttribute("height", String(Math.round(height)));
   svg.setAttribute("data-draw-h", String(Math.round(height)));
-  host.replaceChildren(svg);
-  host.classList.toggle("is-transparent", model.background === "transparent");
   const title = el("title");
   title.textContent = model.title || "Chart";
   svg.append(title);
@@ -66,15 +124,17 @@ function mount(host, svg, model) {
       fill: "#ffffff",
     }));
   }
-  let y = -head + 20 * textScale;
-  if (model.title) {
-    const node = text(DRAW_W / 2, y, model.title, { size: 22, family: model.fontFamily });
+  let y = twoLines ? -head + 8 * textScale + block / 2 : -head + 20 * textScale;
+  if (titleLayout) {
+    const node = titleLayout.lines.length === 1
+      ? text(DRAW_W / 2, y, titleLayout.lines[0], { size: titleLayout.size, family })
+      : multiText(DRAW_W / 2, y, titleLayout.lines, { size: titleLayout.size, family });
     node.setAttribute("class", "chart-title");
     svg.append(node);
-    y += 32 * textScale;
+    y = twoLines ? -head + titleHead + 13 * textScale : y + 32 * textScale;
   }
   if (model.subtitle) {
-    const node = text(DRAW_W / 2, y, model.subtitle, { size: 16, family: model.fontFamily });
+    const node = text(DRAW_W / 2, y, model.subtitle, { size: 16, family });
     node.setAttribute("class", "chart-subtitle");
     svg.append(node);
   }
@@ -473,22 +533,107 @@ function drawGrid(svg, axis, plot, horizontal, family) {
     if (horizontal) {
       const x = xOf(tick, axis, plot);
       svg.append(el("line", { x1: x, y1: plot.t, x2: x, y2: plot.b, stroke: "#E2DDD4", "stroke-width": 1 }));
-      svg.append(text(x, plot.b + 18, formatFixedTrim(tick, 2), { size: 13, family }));
+      const node = text(x, plot.xY || plot.b + 18, formatFixedTrim(tick, 2), { size: 13, family });
+      node.setAttribute("class", "axis-x");
+      svg.append(node);
     } else {
       const y = yOf(tick, axis, plot);
       svg.append(el("line", { x1: plot.l, y1: y, x2: plot.r, y2: y, stroke: "#E2DDD4", "stroke-width": 1 }));
-      svg.append(text(plot.l - 8, y, formatFixedTrim(tick, 2), { anchor: "end", size: 13, family }));
+      const node = text(plot.l - 8, y, formatFixedTrim(tick, 2), { anchor: "end", size: 13, family });
+      node.setAttribute("class", "axis-y");
+      svg.append(node);
     }
   }
+}
+
+function longestLabel(labels) {
+  let best = "";
+  for (const label of labels || []) {
+    if (String(label).length > best.length) best = String(label);
+  }
+  return best;
+}
+
+function verticalPlot(svg, yLabels, family, base) {
+  let yW = 0;
+  let yH = 0;
+  for (const label of yLabels) {
+    const dim = textSize(svg, String(label), base.tickSize || 13, family);
+    yW = Math.max(yW, dim.w);
+    yH = Math.max(yH, dim.h);
+  }
+  const xDim = textSize(svg, base.xSample || "0", base.xSize || 14, family);
+  const left = Math.max(base.l ?? 64, Math.ceil(yW + 16));
+  const drop = Math.max(base.minDrop ?? 22, yH / 2 + 10 + xDim.h / 2);
+  const b = base.b ?? 430;
+  return { l: left, t: base.t ?? 36, r: base.r ?? 770, b, xY: b + drop, xH: xDim.h };
+}
+
+function separateAxisLabels(svg) {
+  const ys = [...svg.querySelectorAll("text.axis-y")];
+  const xs = [...svg.querySelectorAll("text.axis-label, text.axis-x")].filter((node) => !node.getAttribute("transform"));
+  const view = svg.viewBox.baseVal;
+  let leftOverflow = 0;
+  for (const node of ys) {
+    const box = node.getBBox();
+    if (box.x < view.x + 1) leftOverflow = Math.max(leftOverflow, view.x + 1 - box.x);
+  }
+  if (leftOverflow > 0.5) {
+    for (const node of ys) node.setAttribute("x", String(Number(node.getAttribute("x")) + leftOverflow));
+  }
+  if (ys.length && xs.length) {
+    for (let guard = 0; guard < 8; guard++) {
+      const yBoxes = ys.map((node) => node.getBBox());
+      let need = 0;
+      for (const node of xs) {
+        const box = node.getBBox();
+        for (const other of yBoxes) {
+          const iw = Math.min(box.x + box.width, other.x + other.width) - Math.max(box.x, other.x);
+          const ih = Math.min(box.y + box.height, other.y + other.height) - Math.max(box.y, other.y);
+          if (iw > 0.5 && ih > 0.5) need = Math.max(need, other.y + other.height + 8 - box.y);
+        }
+      }
+      if (need <= 0.5) break;
+      for (const node of xs) node.setAttribute("y", String(Number(node.getAttribute("y")) + need));
+    }
+  }
+  let maxY = 0;
+  for (const node of [...ys, ...svg.querySelectorAll("text.axis-label, text.axis-x")]) {
+    const box = node.getBBox();
+    maxY = Math.max(maxY, box.y + box.height);
+  }
+  if (maxY) extendSvg(svg, maxY + 4);
+}
+
+function finishAxes(svg, plot, model) {
+  separateAxisLabels(svg);
+  if (model.axisX) {
+    const nodes = [...svg.querySelectorAll("text.axis-label, text.axis-x")];
+    const base = nodes.reduce((max, node) => Math.max(max, node.getBBox().y + node.getBBox().height), plot.b);
+    const node = text((plot.l + plot.r) / 2, base + 16, model.axisX, { size: 14, family: model.fontFamily });
+    svg.append(node);
+    extendSvg(svg, node.getBBox().y + node.getBBox().height + 4);
+  }
+  if (model.axisY) svg.append(text(16, (plot.t + plot.b) / 2, model.axisY, { size: 14, family: model.fontFamily }));
 }
 
 export function drawBar(host, model) {
   const svg = createChartSvg();
   mount(host, svg, model);
   const horizontal = !!model.horizontal;
-  const plot = plotBox(horizontal);
+  const family = model.fontFamily;
+  const yLabels = (model.axis?.ticks || []).map((tick) => formatFixedTrim(tick, 2));
+  const plot = horizontal
+    ? plotBox(true)
+    : verticalPlot(svg, yLabels, family, {
+      xSample: longestLabel((model.rows || []).map((row) => row.name)),
+      xSize: 14,
+      minDrop: 22,
+      l: 64, t: 36, r: 770, b: 430,
+    });
+  if (!horizontal) extendSvg(svg, plot.xY + plot.xH / 2 + 10);
   const axis = model.axis;
-  if (model.grid) drawGrid(svg, axis, plot, horizontal, model.fontFamily);
+  if (model.grid) drawGrid(svg, axis, plot, horizontal, family);
   const rows = model.rows || [];
   const series = model.seriesNames?.length || 1;
   const baseX = xOf(0, axis, plot);
@@ -539,9 +684,11 @@ export function drawBar(host, model) {
           }
         });
       }
-      const label = text(cx, plot.b + 22, row.name, { size: 14, family: model.fontFamily });
+      const labelY = plot.xY || plot.b + 22;
+      const label = text(cx, labelY, row.name, { size: 14, family });
+      label.setAttribute("class", "axis-x");
       if (String(row.name).length > 12) {
-        label.setAttribute("transform", `rotate(-32 ${cx} ${plot.b + 22})`);
+        label.setAttribute("transform", `rotate(-32 ${cx} ${labelY})`);
         label.setAttribute("text-anchor", "end");
       }
       svg.append(label);
@@ -581,25 +728,34 @@ export function drawBar(host, model) {
           }));
         });
       }
-      svg.append(text(plot.l - 10, cy, row.name, { anchor: "end", size: 14, family: model.fontFamily }));
+      const name = text(plot.l - 10, cy, row.name, { anchor: "end", size: 14, family });
+      name.setAttribute("class", "axis-y");
+      svg.append(name);
     }
   });
-  if (model.axisX) svg.append(text((plot.l + plot.r) / 2, DRAW_H - 8, model.axisX, { size: 14, family: model.fontFamily }));
-  if (model.axisY) svg.append(text(16, (plot.t + plot.b) / 2, model.axisY, { size: 14, family: model.fontFamily }));
+  finishAxes(svg, plot, model);
   return svg;
 }
 
 export function drawLine(host, model) {
   const svg = createChartSvg();
   mount(host, svg, model);
-  const plot = plotBox(false);
+  const family = model.fontFamily;
   const axis = model.axis;
-  if (model.grid) drawGrid(svg, axis, plot, false, model.fontFamily);
+  const yLabels = (axis?.ticks || []).map((tick) => formatFixedTrim(tick, 2));
+  const plot = verticalPlot(svg, yLabels, family, {
+    xSample: longestLabel(model.labels),
+    xSize: 14,
+    minDrop: 22,
+    l: 64, t: 36, r: 770, b: 430,
+  });
+  extendSvg(svg, plot.xY + plot.xH / 2 + 10);
+  if (model.grid && axis) drawGrid(svg, axis, plot, false, family);
   svg.append(el("line", { x1: plot.l, y1: plot.b, x2: plot.r, y2: plot.b, stroke: "#1B1A17", "stroke-width": 1.5 }));
   svg.append(el("line", { x1: plot.l, y1: plot.t, x2: plot.l, y2: plot.b, stroke: "#1B1A17", "stroke-width": 1.5 }));
   const n = model.labels?.length || 0;
   const xAt = (index) => (n <= 1 ? (plot.l + plot.r) / 2 : plot.l + (index * (plot.r - plot.l)) / (n - 1));
-  placeCategoryLabels(svg, model.labels || [], xAt, plot.b + 22, model.fontFamily);
+  placeCategoryLabels(svg, model.labels || [], xAt, plot.xY, family);
   (model.series || []).forEach((series) => {
     for (const segment of series.segments) {
       if (segment.length < 2) continue;
@@ -617,20 +773,31 @@ export function drawLine(host, model) {
       });
     }
   });
-  if (model.axisY) svg.append(text(16, (plot.t + plot.b) / 2, model.axisY, { size: 14, family: model.fontFamily }));
-  if (model.axisX) svg.append(text((plot.l + plot.r) / 2, DRAW_H - 8, model.axisX, { size: 14, family: model.fontFamily }));
+  finishAxes(svg, plot, model);
   return svg;
 }
 
 export function drawScatter(host, model) {
   const svg = createChartSvg();
   mount(host, svg, model);
-  const plot = { l: 64, t: 36, r: 760, b: 440 };
+  const family = model.fontFamily;
+  const yLabels = (model.yAxis?.ticks || []).map((tick) => formatFixedTrim(tick, 2));
+  const xLabels = (model.xAxis?.ticks || []).map((tick) => formatFixedTrim(tick, 2));
+  const plot = verticalPlot(svg, yLabels, family, {
+    xSample: longestLabel(xLabels),
+    xSize: 13,
+    tickSize: 13,
+    minDrop: 20,
+    l: 64, t: 36, r: 760, b: 440,
+  });
+  extendSvg(svg, plot.xY + plot.xH / 2 + 10);
   if (model.grid) {
-    drawGrid(svg, model.yAxis, plot, false, model.fontFamily);
+    drawGrid(svg, model.yAxis, plot, false, family);
   }
   for (const tick of model.xAxis.ticks) {
-    svg.append(text(xOf(tick, model.xAxis, plot), plot.b + 20, formatFixedTrim(tick, 2), { size: 13, family: model.fontFamily }));
+    const node = text(xOf(tick, model.xAxis, plot), plot.xY, formatFixedTrim(tick, 2), { size: 13, family });
+    node.setAttribute("class", "axis-x");
+    svg.append(node);
   }
   svg.append(el("line", { x1: plot.l, y1: plot.b, x2: plot.r, y2: plot.b, stroke: "#1B1A17", "stroke-width": 1.5 }));
   svg.append(el("line", { x1: plot.l, y1: plot.t, x2: plot.l, y2: plot.b, stroke: "#1B1A17", "stroke-width": 1.5 }));
@@ -663,8 +830,7 @@ export function drawScatter(host, model) {
       svg.append(text(xOf(point.x, model.xAxis, plot) + 8, yOf(point.y, model.yAxis, plot) - 8, point.name, { anchor: "start", size: 13, family: model.fontFamily }));
     }
   }
-  if (model.axisX) svg.append(text((plot.l + plot.r) / 2, DRAW_H - 8, model.axisX, { size: 14, family: model.fontFamily }));
-  if (model.axisY) svg.append(text(16, (plot.t + plot.b) / 2, model.axisY, { size: 14, family: model.fontFamily }));
+  finishAxes(svg, plot, model);
   return svg;
 }
 
@@ -679,10 +845,22 @@ export function drawBox(host, model) {
     zeroBase: false,
   });
   const horizontal = !!model.horizontal;
-  const plot = horizontal ? { l: 70, t: 40, r: 760, b: 450 } : { l: 70, t: 30, r: 760, b: 440 };
+  const family = model.fontFamily;
+  const yLabels = axis.ticks.map((tick) => formatFixedTrim(tick, 2));
+  const plot = horizontal
+    ? { l: 70, t: 40, r: 760, b: 450 }
+    : verticalPlot(svg, yLabels, family, {
+      xSample: longestLabel(groups.map((group) => group.name)),
+      xSize: 14,
+      minDrop: 22,
+      l: 70, t: 30, r: 760, b: 440,
+    });
+  if (!horizontal) extendSvg(svg, plot.xY + plot.xH / 2 + 10);
   if (!horizontal) {
     for (const tick of axis.ticks) {
-      svg.append(text(plot.l - 8, yOf(tick, axis, plot), formatFixedTrim(tick, 2), { anchor: "end", size: 13, family: model.fontFamily }));
+      const node = text(plot.l - 8, yOf(tick, axis, plot), formatFixedTrim(tick, 2), { anchor: "end", size: 13, family });
+      node.setAttribute("class", "axis-y");
+      svg.append(node);
     }
   }
   groups.forEach((group, index) => {
@@ -707,7 +885,9 @@ export function drawBox(host, model) {
           svg.append(el("circle", { cx, cy: yOf(outlier, axis, plot), r: 4, fill: "none", stroke: color, "stroke-width": 2 }));
         }
       }
-      svg.append(text(cx, plot.b + 22, group.name, { size: 14, family: model.fontFamily }));
+      const name = text(cx, plot.xY, group.name, { size: 14, family });
+      name.setAttribute("class", "axis-x");
+      svg.append(name);
     } else {
       const band = (plot.b - plot.t) / groups.length;
       const cy = plot.t + band * index + band / 2;
@@ -720,17 +900,26 @@ export function drawBox(host, model) {
       svg.append(text(plot.l - 8, cy, group.name, { anchor: "end", size: 14, family: model.fontFamily }));
     }
   });
+  finishAxes(svg, plot, model);
   return svg;
 }
 
 export function drawHistogram(host, model) {
   const svg = createChartSvg();
   mount(host, svg, model);
-  const plot = { l: 64, t: 30, r: 760, b: 430 };
+  const family = model.fontFamily;
   const bins = model.bins || [];
+  const binText = (bin) => (bin.equal ? formatNumber(bin.lo, model.locale, 2) : `${formatFixedTrim(bin.lo, 2)}–${formatFixedTrim(bin.hi, 2)}`);
   const maxCount = Math.max(1, ...bins.map((bin) => bin.count));
   const axis = niceAxis({ min: 0, max: maxCount, zeroBase: true });
-  drawGrid(svg, axis, plot, false, model.fontFamily);
+  const plot = verticalPlot(svg, axis.ticks.map((tick) => formatFixedTrim(tick, 2)), family, {
+    xSample: longestLabel(bins.map(binText)),
+    xSize: 12,
+    minDrop: 18,
+    l: 64, t: 30, r: 760, b: 430,
+  });
+  extendSvg(svg, plot.xY + plot.xH / 2 + 10);
+  drawGrid(svg, axis, plot, false, family);
   svg.append(el("line", { x1: plot.l, y1: plot.b, x2: plot.r, y2: plot.b, stroke: "#1B1A17", "stroke-width": 1.5 }));
   const width = bins.length ? (plot.r - plot.l) / bins.length : 0;
   bins.forEach((bin, index) => {
@@ -742,10 +931,12 @@ export function drawHistogram(host, model) {
       fill: model.color, stroke: "#ffffff", "stroke-width": 1,
     }));
     if (bins.length <= 12) {
-      const label = bin.equal ? formatNumber(bin.lo, model.locale, 2) : `${formatFixedTrim(bin.lo, 2)}–${formatFixedTrim(bin.hi, 2)}`;
-      svg.append(text(x + width / 2, plot.b + 18, label, { size: 12, family: model.fontFamily }));
+      const node = text(x + width / 2, plot.xY, binText(bin), { size: 12, family });
+      node.setAttribute("class", "axis-x");
+      svg.append(node);
     }
   });
+  finishAxes(svg, plot, model);
   return svg;
 }
 
@@ -799,10 +990,22 @@ function placeBubbleName(svg, spec) {
 export function drawBubble(host, model) {
   const svg = createChartSvg();
   mount(host, svg, model);
-  const plot = { l: 70, t: 36, r: 760, b: 450 };
-  if (model.grid) drawGrid(svg, model.yAxis, plot, false, model.fontFamily);
+  const family = model.fontFamily;
+  const yLabels = (model.yAxis?.ticks || []).map((tick) => formatFixedTrim(tick, 2));
+  const xLabels = (model.xAxis?.ticks || []).map((tick) => formatFixedTrim(tick, 2));
+  const plot = verticalPlot(svg, yLabels, family, {
+    xSample: longestLabel(xLabels),
+    xSize: 13,
+    tickSize: 13,
+    minDrop: 20,
+    l: 70, t: 36, r: 760, b: 450,
+  });
+  extendSvg(svg, plot.xY + plot.xH / 2 + 10);
+  if (model.grid) drawGrid(svg, model.yAxis, plot, false, family);
   for (const tick of model.xAxis.ticks) {
-    svg.append(text(xOf(tick, model.xAxis, plot), plot.b + 20, formatFixedTrim(tick, 2), { size: 13, family: model.fontFamily }));
+    const node = text(xOf(tick, model.xAxis, plot), plot.xY, formatFixedTrim(tick, 2), { size: 13, family });
+    node.setAttribute("class", "axis-x");
+    svg.append(node);
   }
   svg.append(el("line", { x1: plot.l, y1: plot.b, x2: plot.r, y2: plot.b, stroke: "#1B1A17", "stroke-width": 1.5 }));
   svg.append(el("line", { x1: plot.l, y1: plot.t, x2: plot.l, y2: plot.b, stroke: "#1B1A17", "stroke-width": 1.5 }));
@@ -830,8 +1033,7 @@ export function drawBubble(host, model) {
     }
     void index;
   });
-  if (model.axisX) svg.append(text((plot.l + plot.r) / 2, DRAW_H - 8, model.axisX, { size: 14, family: model.fontFamily }));
-  if (model.axisY) svg.append(text(16, (plot.t + plot.b) / 2, model.axisY, { size: 14, family: model.fontFamily }));
+  finishAxes(svg, plot, model);
   return svg;
 }
 

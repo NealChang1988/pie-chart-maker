@@ -413,7 +413,6 @@ footer.site {
 
 table.editor { table-layout: auto; }
 table.editor td, table.editor th { width: auto; }
-.chart-heading { font-weight: 700; margin: 0 0 0.4rem; }
 
 @media (max-width: 700px) {
   table.editor thead, table.results thead { display: none; }

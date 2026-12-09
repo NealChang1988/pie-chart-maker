@@ -894,15 +894,12 @@ function renderOutput(ui) {
   ui.lastView = view;
   const canvas = document.createElement("div");
   canvas.id = "chart-canvas";
-  const heading = document.createElement("p");
-  heading.className = "chart-heading";
-  heading.textContent = ui.state.title || "";
   const noticeText = skippedLead(view.errors, ui.lang);
   const notice = document.createElement("p");
   notice.className = "chart-notice";
   if (noticeText) notice.textContent = noticeText;
   else notice.hidden = true;
-  ui.chart.replaceChildren(notice, heading, canvas);
+  ui.chart.replaceChildren(notice, canvas);
   const cssWidth = canvas.clientWidth || ui.chart.clientWidth || 0;
   if (cssWidth > 0) canvas.dataset.cssWidth = String(cssWidth);
   const drawn = view.draw(canvas);
