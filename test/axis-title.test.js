@@ -46,7 +46,32 @@ const TITLE_COUNT = `(() => {
     const rect = node.getBoundingClientRect();
     return rect.width > 0.5 && rect.height > 0.5;
   }).map((node) => node.tagName);
-  return { title, count: hits.length, tags: hits };
+  const svg = card.querySelector("svg.chart-svg");
+  const node = svg && svg.querySelector("text.chart-title");
+  const vb = svg.viewBox.baseVal;
+  const box = node.getBBox();
+  const inside = box.x >= vb.x + 8 && box.y >= vb.y - 0.6
+    && box.x + box.width <= vb.x + vb.width - 8
+    && box.y + box.height <= vb.y + vb.height + 0.6;
+  return { title, count: hits.length, tags: hits, inside, x: box.x, right: box.x + box.width, vbX: vb.x, vbW: vb.width };
+})()`;
+
+const EXPORTED_TITLE = `(async () => {
+  const xml = await window.__downloads[0].blob.text();
+  const imported = document.importNode(new DOMParser().parseFromString(xml, "image/svg+xml").documentElement, true);
+  const holder = document.createElement("div");
+  holder.style.cssText = "position:absolute;left:0;top:0;width:1200px";
+  holder.append(imported);
+  document.body.append(holder);
+  const node = imported.querySelector(".chart-title");
+  const vb = imported.viewBox.baseVal;
+  const box = node.getBBox();
+  const text = node.textContent.trim();
+  holder.remove();
+  const inside = box.x >= vb.x + 8 && box.y >= vb.y - 0.6
+    && box.x + box.width <= vb.x + vb.width - 8
+    && box.y + box.height <= vb.y + vb.height + 0.6;
+  return { text, inside, x: box.x, right: box.x + box.width, vbX: vb.x, vbW: vb.width };
 })()`;
 
 test("axis labels stay clear, and each chart shows its title once", async () => {
@@ -86,27 +111,45 @@ test("axis labels stay clear, and each chart shows its title once", async () => 
       await page.evaluate(`window.__downloads = []`);
       await page.evaluate(`document.querySelector("#btn-download-svg").click()`);
       await page.waitFor(`window.__downloads.length === 1`);
-      return page.evaluate(`(async () => {
-        const xml = await window.__downloads[0].blob.text();
-        const root = new DOMParser().parseFromString(xml, "image/svg+xml").documentElement;
-        return root.querySelector(".chart-title")?.textContent || "";
-      })()`);
+      return page.evaluate(EXPORTED_TITLE);
     }
 
-    for (const width of [375, 1280]) {
+    for (const width of [320, 375, 390, 1280]) {
       await page.setViewport(width, width < 800 ? 812 : 800);
       for (const href of TOOL_PATHS) {
         await page.goto(`${origin}${href}`);
         await page.waitFor(`document.querySelector("text.chart-title")`);
         const shown = await page.evaluate(TITLE_COUNT);
         assert.equal(shown.count, 1, `${href} ${width} ${shown.title} x${shown.count} ${shown.tags.join(",")}`);
-        if (width === 1280) {
-          const exported = await exportTitle();
-          assert.equal(exported, shown.title, href);
-        }
+        assert.equal(shown.inside, true, `${href} ${width} title x ${shown.x.toFixed(1)}..${shown.right.toFixed(1)} of ${shown.vbX}+${shown.vbW}`);
+        const exported = await exportTitle();
+        assert.equal(exported.text, shown.title, href);
+        assert.equal(exported.inside, true, `${href} ${width} export x ${exported.x.toFixed(1)}..${exported.right.toFixed(1)} of ${exported.vbX}+${exported.vbW}`);
       }
     }
 
+    const longTitle = "Study hours and test scores for every class across the whole school year and the summer term";
+    for (const width of [320, 1280]) {
+      await page.setViewport(width, width < 800 ? 812 : 800);
+      for (const href of ["/", "/scatter-plot-maker/", "/de/wortwolke-erstellen/"]) {
+        await page.goto(`${origin}${href}`);
+        await page.evaluate(`(() => {
+          const input = document.querySelector("#chart-title");
+          input.value = ${JSON.stringify(longTitle)};
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        })()`);
+        await sleep(250);
+        const shown = await page.evaluate(TITLE_COUNT);
+        assert.equal(shown.title, longTitle, href);
+        assert.equal(shown.count, 1, `${href} ${width} long title count`);
+        assert.equal(shown.inside, true, `${href} ${width} long title x ${shown.x.toFixed(1)}..${shown.right.toFixed(1)}`);
+        const exported = await exportTitle();
+        assert.equal(exported.text, longTitle, href);
+        assert.equal(exported.inside, true, `${href} ${width} long export x ${exported.x.toFixed(1)}..${exported.right.toFixed(1)}`);
+      }
+    }
+
+    await page.setViewport(1280, 800);
     for (const href of ["/", "/de/", "/ja/line-graph/"]) {
       await page.goto(`${origin}${href}`);
       await page.evaluate(`(() => {
@@ -118,7 +161,9 @@ test("axis labels stay clear, and each chart shows its title once", async () => 
       const shown = await page.evaluate(TITLE_COUNT);
       assert.equal(shown.title, "Edited chart title", href);
       assert.equal(shown.count, 1, href);
-      assert.equal(await exportTitle(), "Edited chart title", href);
+      const exported = await exportTitle();
+      assert.equal(exported.text, "Edited chart title", href);
+      assert.equal(exported.inside, true, href);
     }
   });
   if (run?.skipped) return;

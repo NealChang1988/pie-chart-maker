@@ -44,15 +44,73 @@ export function createChartSvg(w = DRAW_W, h = DRAW_H) {
   });
 }
 
+function fitHeading(svg, value, family) {
+  const maxWidth = DRAW_W - 48;
+  const raw = String(value);
+  const trimmed = raw.trim();
+  if (!trimmed) return { lines: [raw], size: 22 };
+  const lead = raw.length - raw.trimStart().length;
+  const splits = [];
+  const gap = /\s+/g;
+  let match;
+  while ((match = gap.exec(trimmed))) {
+    const rightStart = match.index + match[0].length;
+    if (match.index > 0 && rightStart < trimmed.length) splits.push(lead + rightStart);
+  }
+  const attempt = (size) => {
+    if (textSize(svg, raw, size, family).w <= maxWidth) return [raw];
+    let best = null;
+    let bestDiff = Infinity;
+    for (const cut of splits) {
+      const left = raw.slice(0, cut);
+      const right = raw.slice(cut);
+      const lw = textSize(svg, left, size, family).w;
+      const rw = textSize(svg, right, size, family).w;
+      if (lw <= maxWidth && rw <= maxWidth && Math.abs(lw - rw) < bestDiff) {
+        bestDiff = Math.abs(lw - rw);
+        best = [left, right];
+      }
+    }
+    return best;
+  };
+  const atFull = attempt(22);
+  if (atFull) return { lines: atFull, size: 22 };
+  let lo = 1;
+  let hi = 21;
+  let size = 1;
+  let lines = null;
+  while (lo <= hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const found = attempt(mid);
+    if (found) {
+      lines = found;
+      size = mid;
+      lo = mid + 1;
+    } else hi = mid - 1;
+  }
+  if (!lines) {
+    size = 1;
+    while (textSize(svg, raw, size, family).w > maxWidth && size > 0.05) size *= 0.75;
+    lines = [raw];
+  }
+  return { lines, size };
+}
+
 function mount(host, svg, model) {
   textScale = readableScale(host);
-  const head = ((model.title ? 36 : 0) + (model.subtitle ? 26 : 0)) * textScale;
+  host.replaceChildren(svg);
+  host.classList.toggle("is-transparent", model.background === "transparent");
+  const family = model.fontFamily;
+  const titleLayout = model.title ? fitHeading(svg, model.title, family) : null;
+  const twoLines = !!(titleLayout && titleLayout.lines.length > 1);
+  const lineH = titleLayout ? titleLayout.size * textScale * 1.2 : 0;
+  const block = titleLayout ? titleLayout.lines.length * lineH : 0;
+  const titleHead = !titleLayout ? 0 : (twoLines ? 8 * textScale + block + 16 * textScale : 36 * textScale);
+  const head = titleHead + (model.subtitle ? 26 * textScale : 0);
   const height = DRAW_H + head;
   svg.setAttribute("viewBox", `0 ${-head} ${DRAW_W} ${height}`);
   svg.setAttribute("height", String(Math.round(height)));
   svg.setAttribute("data-draw-h", String(Math.round(height)));
-  host.replaceChildren(svg);
-  host.classList.toggle("is-transparent", model.background === "transparent");
   const title = el("title");
   title.textContent = model.title || "Chart";
   svg.append(title);
@@ -66,15 +124,17 @@ function mount(host, svg, model) {
       fill: "#ffffff",
     }));
   }
-  let y = -head + 20 * textScale;
-  if (model.title) {
-    const node = text(DRAW_W / 2, y, model.title, { size: 22, family: model.fontFamily });
+  let y = twoLines ? -head + 8 * textScale + block / 2 : -head + 20 * textScale;
+  if (titleLayout) {
+    const node = titleLayout.lines.length === 1
+      ? text(DRAW_W / 2, y, titleLayout.lines[0], { size: titleLayout.size, family })
+      : multiText(DRAW_W / 2, y, titleLayout.lines, { size: titleLayout.size, family });
     node.setAttribute("class", "chart-title");
     svg.append(node);
-    y += 32 * textScale;
+    y = twoLines ? -head + titleHead + 13 * textScale : y + 32 * textScale;
   }
   if (model.subtitle) {
-    const node = text(DRAW_W / 2, y, model.subtitle, { size: 16, family: model.fontFamily });
+    const node = text(DRAW_W / 2, y, model.subtitle, { size: 16, family });
     node.setAttribute("class", "chart-subtitle");
     svg.append(node);
   }
