@@ -902,7 +902,15 @@ function renderOutput(ui) {
   const cssWidth = canvas.clientWidth || ui.chart.clientWidth || 0;
   if (cssWidth > 0) canvas.dataset.cssWidth = String(cssWidth);
   const drawn = view.draw(canvas);
-  if (typeof view.syncSummary === "function") view.syncSummary(drawn);
+  if (typeof view.syncSummary === "function") {
+    let info = drawn;
+    if (ui.tool === "word") {
+      const exported = exportSvgNode(ui);
+      const count = exported ? exported.querySelectorAll(".cloud-word").length : drawn?.shown;
+      info = { ...drawn, shown: count };
+    }
+    view.syncSummary(info);
+  }
   ui.lastSummary = view.summary;
   const extra = view.afterDraw ? view.afterDraw(drawn) : [];
   const notes = document.createElement("div");

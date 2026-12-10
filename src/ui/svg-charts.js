@@ -1079,7 +1079,6 @@ export function drawBubble(host, model) {
   const xAxis = nonNegativeAxis(model.xAxis, points.map((point) => point.x));
   const yAxis = nonNegativeAxis(model.yAxis, points.map((point) => point.y));
   const maxR = Math.max(0, ...points.map((point) => point.radius || 0));
-  const edge = maxR + 12;
   const yLabels = (yAxis?.ticks || []).map((tick) => formatFixedTrim(tick, 2));
   const xLabels = (xAxis?.ticks || []).map((tick) => formatFixedTrim(tick, 2));
   const plot = verticalPlot(svg, yLabels, family, {
@@ -1087,11 +1086,12 @@ export function drawBubble(host, model) {
     xSize: 13,
     tickSize: 13,
     minDrop: 20,
-    l: Math.max(70, edge),
-    t: Math.max(36, edge),
-    r: Math.min(760, DRAW_W - edge),
-    b: Math.min(450, DRAW_H - edge),
+    l: 70, t: 36, r: 760, b: 450,
   });
+  const roomX = Math.max(plot.r - plot.l, 1);
+  const roomY = Math.max(plot.b - plot.t, 1);
+  const inset = Math.min(maxR + 1, roomX / 2 - 1, roomY / 2 - 1);
+  const inner = { l: plot.l + inset, r: plot.r - inset, t: plot.t + inset, b: plot.b - inset };
   extendSvg(svg, plot.xY + plot.xH / 2 + 10);
   if (model.grid) drawGrid(svg, yAxis, plot, false, family);
   for (const tick of xAxis.ticks) {
@@ -1102,10 +1102,12 @@ export function drawBubble(host, model) {
   svg.append(el("line", { x1: plot.l, y1: plot.b, x2: plot.r, y2: plot.b, stroke: "#1B1A17", "stroke-width": 1.5 }));
   svg.append(el("line", { x1: plot.l, y1: plot.t, x2: plot.l, y2: plot.b, stroke: "#1B1A17", "stroke-width": 1.5 }));
   model.points.forEach((point, index) => {
+    const cx = xOf(point.x, xAxis, inner);
+    const cy = yOf(point.y, yAxis, inner);
     const circle = el("circle", {
       class: "bubble",
-      cx: xOf(point.x, xAxis, plot),
-      cy: yOf(point.y, yAxis, plot),
+      cx,
+      cy,
       r: point.radius,
       fill: point.color,
       "fill-opacity": 0.55,
@@ -1116,8 +1118,8 @@ export function drawBubble(host, model) {
     if (model.showNames && point.name) {
       placeBubbleName(svg, {
         name: point.name,
-        cx: xOf(point.x, xAxis, plot),
-        cy: yOf(point.y, yAxis, plot),
+        cx,
+        cy,
         r: point.radius,
         ink: point.ink,
         family: model.fontFamily,
