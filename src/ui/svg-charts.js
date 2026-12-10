@@ -5,6 +5,7 @@
 import { formatNumber, formatFixedTrim, formatPercent, roundDigits } from "../core/parse-numbers.js";
 import { layoutWords } from "../core/wordcloud.js";
 import { niceAxis } from "../core/ticks.js";
+import { textOn } from "./palettes.js";
 
 export const DRAW_W = 800;
 export const DRAW_H = 500;
@@ -1002,13 +1003,37 @@ export function drawHistogram(host, model) {
   const bins = model.bins || [];
   const binText = (bin) => (bin.equal ? formatNumber(bin.lo, model.locale, 2) : `${formatFixedTrim(bin.lo, 2)}–${formatFixedTrim(bin.hi, 2)}`);
   const maxCount = Math.max(1, ...bins.map((bin) => bin.count));
-  const axis = niceAxis({ min: 0, max: maxCount, zeroBase: true });
-  const plot = verticalPlot(svg, axis.ticks.map((tick) => formatFixedTrim(tick, 2)), family, {
+  const onScreen = host.dataset.export !== "1";
+  const labelOf = (bin) => (model.show === "percents"
+    ? formatPercent(bin.percent || 0, model.locale, 1)
+    : String(bin.count));
+  let axis = niceAxis({ min: 0, max: maxCount, zeroBase: true });
+  const plotBase = {
     xSample: longestLabel(bins.map(binText)),
     xSize: 12,
     minDrop: 18,
     l: 64, t: 30, r: 760, b: 430,
-  });
+  };
+  let plot = verticalPlot(svg, axis.ticks.map((tick) => formatFixedTrim(tick, 2)), family, plotBase);
+  let liftLabels = false;
+  if (onScreen && maxCount > 0) {
+    const samples = bins.filter((bin) => bin.count > 0).map(labelOf);
+    const labelH = Math.max(0, ...samples.map((value) => textSize(svg, value, 12, family).h));
+    const titleNode = svg.querySelector(".chart-title");
+    const titleBottom = titleNode ? titleNode.getBBox().y + titleNode.getBBox().height : 0;
+    const head = labelH + 8;
+    const room = yOf(maxCount, axis, plot) - titleBottom;
+    if (room < head) {
+      liftLabels = true;
+      for (let pass = 0; pass < 2; pass++) {
+        const span = plot.b - plot.t;
+        if (span <= head + 48) break;
+        const needed = maxCount * span / (span - head);
+        axis = niceAxis({ min: 0, max: Math.max(needed, maxCount), zeroBase: true });
+        plot = verticalPlot(svg, axis.ticks.map((tick) => formatFixedTrim(tick, 2)), family, plotBase);
+      }
+    }
+  }
   extendSvg(svg, plot.xY + plot.xH / 2 + 10);
   drawGrid(svg, axis, plot, false, family);
   svg.append(el("line", { x1: plot.l, y1: plot.b, x2: plot.r, y2: plot.b, stroke: "#1B1A17", "stroke-width": 1.5 }));
@@ -1027,14 +1052,37 @@ export function drawHistogram(host, model) {
       svg.append(node);
     }
     if (bin.count > 0 && h > 0) {
-      const label = model.show === "percents"
-        ? formatPercent(bin.percent || 0, model.locale, 1)
-        : String(bin.count);
-      placeHistLabel(svg, label, x + width / 2, plot.b - h, plot.b, family);
+      const label = labelOf(bin);
+      const top = plot.b - h;
+      if (liftLabels) placeScreenHistLabel(svg, label, x + width / 2, top, plot.b, family, model.color);
+      else placeHistLabel(svg, label, x + width / 2, top, plot.b, family);
     }
   });
   finishAxes(svg, plot, model);
   return svg;
+}
+
+function placeScreenHistLabel(svg, label, cx, barTop, barBottom, family, barColor) {
+  const dim = textSize(svg, label, 12, family);
+  const blocked = () => [...svg.querySelectorAll("text.hist-label, text.axis-label, text.axis-x, text.axis-y, text.chart-title")].map((node) => node.getBBox());
+  const view = svg.viewBox.baseVal;
+  const inView = (box) => box.x >= view.x + 1 && box.y >= view.y + 1
+    && box.x + box.width <= view.x + view.width - 1
+    && box.y + box.height <= view.y + view.height - 1;
+  const clear = (box) => blocked().every((prev) => !boxesOverlap(box, prev));
+  const above = text(cx, barTop - dim.h / 2 - 4, label, { size: 12, family, anchor: "middle", fill: "#1B1A17" });
+  svg.append(above);
+  const aboveBox = above.getBBox();
+  if (inView(aboveBox) && aboveBox.y + aboveBox.height <= barTop - 1 && clear(aboveBox)) {
+    above.setAttribute("class", "hist-label");
+    return;
+  }
+  above.remove();
+  const ink = textOn(barColor || "#1B4F72");
+  const y = Math.min(barTop + dim.h / 2 + 4, barBottom - dim.h / 2 - 2);
+  const inside = text(cx, y, label, { size: 12, family, anchor: "middle", fill: ink });
+  inside.setAttribute("class", "hist-label");
+  svg.append(inside);
 }
 
 function placeHistLabel(svg, label, cx, barTop, barBottom, family) {

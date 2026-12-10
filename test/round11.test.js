@@ -104,6 +104,62 @@ test("bubble centers use the same scale as the ticks", async () => {
 test("histogram bar labels follow counts or percentages", async () => {
   const run = await withBrowser(async ({ origin, page }) => {
     await page.send("Page.addScriptToEvaluateOnNewDocument", { source: DOWNLOADS });
+    async function readableLabels() {
+      return page.evaluate(`(() => {
+        const svg = document.querySelector("svg.chart-svg");
+        const vb = svg.viewBox.baseVal;
+        const lum = (hex) => {
+          const raw = String(hex || "#000000").replace("#", "");
+          const full = raw.length === 3 ? raw.split("").map((ch) => ch + ch).join("") : raw;
+          const ch = [0, 2, 4].map((i) => {
+            const v = parseInt(full.slice(i, i + 2), 16) / 255;
+            return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+        };
+        const contrast = (a, b) => {
+          const hi = Math.max(lum(a), lum(b));
+          const lo = Math.min(lum(a), lum(b));
+          return (hi + 0.05) / (lo + 0.05);
+        };
+        const bars = [...svg.querySelectorAll("rect.hist-bar")];
+        const labels = [...svg.querySelectorAll("text.hist-label")];
+        const problems = [];
+        const boxes = labels.map((node) => ({ node, text: node.textContent, box: node.getBBox() }));
+        for (let i = 0; i < boxes.length; i++) {
+          const item = boxes[i];
+          if ((item.node.getAttribute("transform") || "").includes("rotate")) problems.push("rotated " + item.text);
+          const box = item.box;
+          if (box.x < vb.x - 0.6 || box.y < vb.y - 0.6 || box.x + box.width > vb.x + vb.width + 0.6 || box.y + box.height > vb.y + vb.height + 0.6) {
+            problems.push("clip " + item.text);
+          }
+          for (let j = i + 1; j < boxes.length; j++) {
+            const other = boxes[j].box;
+            const iw = Math.min(box.x + box.width, other.x + other.width) - Math.max(box.x, other.x);
+            const ih = Math.min(box.y + box.height, other.y + other.height) - Math.max(box.y, other.y);
+            if (iw > 0.8 && ih > 0.8) problems.push("overlap " + item.text);
+          }
+          const mid = box.x + box.width / 2;
+          const bar = bars.find((node) => {
+            const x = Number(node.getAttribute("x"));
+            const w = Number(node.getAttribute("width"));
+            return mid >= x - 1 && mid <= x + w + 1;
+          });
+          if (!bar) {
+            problems.push("bar " + item.text);
+            continue;
+          }
+          const barTop = Number(bar.getAttribute("y"));
+          const above = box.y + box.height <= barTop + 0.6;
+          if (!above) {
+            const fill = item.node.getAttribute("fill") || "#000000";
+            const barFill = bar.getAttribute("fill") || "#000000";
+            if (lum(fill) < 0.7 || contrast(fill, barFill) < 3) problems.push("contrast " + item.text + " " + fill);
+          }
+        }
+        return problems;
+      })()`);
+    }
     async function labels() {
       return page.evaluate(`(() => {
         const svg = document.querySelector("svg.chart-svg");
@@ -141,6 +197,7 @@ test("histogram bar labels follow counts or percentages", async () => {
       const expectedCounts = counts.rows.filter((row) => row[1] !== "0").map((row) => row[1]);
       assert.deepEqual(counts.labels.slice().sort(), expectedCounts.slice().sort(), `counts ${width}`);
       assert.deepEqual(counts.problems, [], `counts ${width} ${counts.problems.join(" | ")}`);
+      if (width <= 375) assert.deepEqual(await readableLabels(), [], `counts readable ${width}`);
       if (width === 375) {
         await page.evaluate(`window.__downloads = []`);
         await page.evaluate(`document.querySelector("#btn-download-svg").click()`);
@@ -161,6 +218,7 @@ test("histogram bar labels follow counts or percentages", async () => {
       const expectedPercents = percents.rows.filter((row) => row[1] !== "0").map((row) => row[2]);
       assert.deepEqual(percents.labels.slice().sort(), expectedPercents.slice().sort(), `percents ${width} ${percents.labels}`);
       assert.deepEqual(percents.problems, [], `percents ${width} ${percents.problems.join(" | ")}`);
+      if (width <= 375) assert.deepEqual(await readableLabels(), [], `percents readable ${width}`);
       if (width === 375) {
         await page.evaluate(`window.__downloads = []`);
         await page.evaluate(`document.querySelector("#btn-download-svg").click()`);
