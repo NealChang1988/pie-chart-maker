@@ -11,7 +11,7 @@ import { computeVenn, sumCounts } from "../core/venn.js";
 import { computeScatter } from "../core/scatter.js";
 import { computeBox } from "../core/box.js";
 import { computeHistogram } from "../core/histogram.js";
-import { computeBubble } from "../core/bubble.js";
+import { computeBubble, bubbleDisplayAxis } from "../core/bubble.js";
 import { wordFrequencies, frequenciesFromList, STOPWORDS } from "../core/wordcloud.js";
 import { cloneExample, localizeExample, wordExampleText } from "./examples.js";
 import { paletteColor, textOn, FONT_STACKS } from "./palettes.js";
@@ -726,7 +726,7 @@ function evalHistogram(state, locale, lang) {
     errors, notes, summary, aria,
     table: tableModel(t(lang, "captionHist"), headers, tableRows, [t(lang, "total"), String(computed.included || computed.n || 0), "100%"]),
     csv, empty: !computed.ok,
-    draw: (host) => { if (computed.ok) drawHistogram(host, { title: state.title, subtitle: state.subtitle, aria, fontFamily: fontOf(state.settings), background: state.settings.background, bins, color, locale }); },
+    draw: (host) => { if (computed.ok) drawHistogram(host, { title: state.title, subtitle: state.subtitle, aria, fontFamily: fontOf(state.settings), background: state.settings.background, bins, color, locale, show: state.settings.show || "counts" }); },
   });
 }
 
@@ -769,7 +769,16 @@ function evalBubble(state, locale, lang) {
     formatFixedTrim(point.radius, 2),
   ]);
   const summary = drawn.length ? bubbleSummary(lang, drawn.length, formatFixedTrim(Math.max(...drawn.map((point) => point.radius)), 2)) : "";
-  const axisNote = computed.xAxis ? t(lang, "axisNote", { min: formatNumber(computed.xAxis.min, locale, 2), max: formatNumber(computed.xAxis.max, locale, 2), step: formatFixedTrim(computed.xAxis.step, 4) }) : "";
+  const xAxis = bubbleDisplayAxis(drawn.map((point) => point.x), maxRadius);
+  const yAxis = bubbleDisplayAxis(drawn.map((point) => point.y), maxRadius);
+  const axisLine = (axis) => t(lang, "axisNote", {
+    min: formatNumber(axis.min, locale, 2),
+    max: formatNumber(axis.max, locale, 2),
+    step: formatFixedTrim(axis.step, 4),
+  });
+  const axisNote = xAxis && yAxis
+    ? (xAxis.min === yAxis.min && xAxis.max === yAxis.max && xAxis.step === yAxis.step ? axisLine(xAxis) : `${axisLine(xAxis)} ${axisLine(yAxis)}`)
+    : "";
   if (axisNote) notes.push(axisNote);
   const aria = `Bubble chart, ${plural(drawn.length, "bubble", "bubbles")}`;
   const csv = [headers, ...drawn.map((point) => [point.x, point.y, point.size, point.name || "", point.radius])];
@@ -781,7 +790,7 @@ function evalBubble(state, locale, lang) {
       if (!computed.ok) return;
       drawBubble(host, {
         title: state.title, subtitle: state.subtitle, aria, fontFamily: fontOf(state.settings), background: state.settings.background,
-        points: drawn, xAxis: computed.xAxis, yAxis: computed.yAxis, showNames: state.settings.showNames !== false,
+        points: drawn, xAxis, yAxis, showNames: state.settings.showNames !== false,
         grid: state.settings.grid !== false, axisX: state.settings.axisX, axisY: state.settings.axisY,
         zeroBase: state.settings.yStart !== "auto",
       });

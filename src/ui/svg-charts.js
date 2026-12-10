@@ -2,7 +2,7 @@
  * Chart drawings. Colours are presentation attributes so exports stay standalone.
  */
 
-import { formatNumber, formatFixedTrim, roundDigits } from "../core/parse-numbers.js";
+import { formatNumber, formatFixedTrim, formatPercent, roundDigits } from "../core/parse-numbers.js";
 import { layoutWords } from "../core/wordcloud.js";
 import { niceAxis } from "../core/ticks.js";
 
@@ -1026,9 +1026,67 @@ export function drawHistogram(host, model) {
       node.setAttribute("class", "axis-x");
       svg.append(node);
     }
+    if (bin.count > 0 && h > 0) {
+      const label = model.show === "percents"
+        ? formatPercent(bin.percent || 0, model.locale, 1)
+        : String(bin.count);
+      placeHistLabel(svg, label, x + width / 2, plot.b - h, plot.b, family);
+    }
   });
   finishAxes(svg, plot, model);
   return svg;
+}
+
+function placeHistLabel(svg, label, cx, barTop, barBottom, family) {
+  const taken = () => [...svg.querySelectorAll("text.hist-label, text.axis-label, text.axis-x, text.axis-y, text.chart-title")].map((node) => node.getBBox());
+  const vb = () => svg.viewBox.baseVal;
+  const fits = (box) => {
+    const view = vb();
+    if (box.x < view.x + 1 || box.y < view.y + 1) return false;
+    if (box.x + box.width > view.x + view.width - 1) return false;
+    if (box.y + box.height > view.y + view.height - 1) return false;
+    return taken().every((prev) => !boxesOverlap(box, prev));
+  };
+  for (const size of [12]) {
+    const dim = textSize(svg, label, size, family);
+    const above = barTop - dim.h / 2 - 4;
+    const inside = barTop + dim.h / 2 + 4;
+    const candidates = [
+      { x: cx, y: above, anchor: "middle" },
+      { x: cx, y: barTop - 6, anchor: "end", rotate: -90 },
+    ];
+    if (barBottom - barTop >= dim.h + 8) candidates.push({ x: cx, y: inside, anchor: "middle" });
+    for (const cand of candidates) {
+      const node = text(cand.x, cand.y, label, { size, family, anchor: cand.anchor, fill: "#1B1A17" });
+      if (cand.rotate) node.setAttribute("transform", `rotate(${cand.rotate} ${cand.x} ${cand.y})`);
+      svg.append(node);
+      if (fits(node.getBBox())) {
+        node.setAttribute("class", "hist-label");
+        return;
+      }
+      node.remove();
+    }
+  }
+  const node = text(cx, barTop - 6, label, { size: 12, family, anchor: "end", fill: "#1B1A17" });
+  node.setAttribute("transform", `rotate(-90 ${cx} ${barTop - 6})`);
+  node.setAttribute("class", "hist-label");
+  svg.append(node);
+  const box = node.getBBox();
+  const view = svg.viewBox.baseVal;
+  if (box.y < view.y + 1) {
+    const head = view.y < 0 ? -view.y : 0;
+    const nextY = Math.min(view.y, box.y - 4);
+    const height = view.y + view.height - nextY;
+    svg.setAttribute("viewBox", `${view.x} ${nextY} ${view.width} ${height}`);
+    svg.setAttribute("height", String(Math.round(height)));
+    svg.setAttribute("data-draw-h", String(Math.round(height)));
+    const bg = svg.querySelector(".chart-bg");
+    if (bg) {
+      bg.setAttribute("y", String(nextY));
+      bg.setAttribute("height", String(height));
+    }
+    void head;
+  }
 }
 
 function placeBubbleName(svg, spec) {
@@ -1086,12 +1144,11 @@ export function drawBubble(host, model) {
     xSize: 13,
     tickSize: 13,
     minDrop: 20,
-    l: 70, t: 36, r: 760, b: 450,
+    l: Math.max(70, maxR + 8),
+    t: Math.max(36, maxR + 8),
+    r: Math.min(760, DRAW_W - maxR - 8),
+    b: Math.min(450, DRAW_H - maxR - 8),
   });
-  const roomX = Math.max(plot.r - plot.l, 1);
-  const roomY = Math.max(plot.b - plot.t, 1);
-  const inset = Math.min(maxR + 1, roomX / 2 - 1, roomY / 2 - 1);
-  const inner = { l: plot.l + inset, r: plot.r - inset, t: plot.t + inset, b: plot.b - inset };
   extendSvg(svg, plot.xY + plot.xH / 2 + 10);
   if (model.grid) drawGrid(svg, yAxis, plot, false, family);
   for (const tick of xAxis.ticks) {
@@ -1102,8 +1159,8 @@ export function drawBubble(host, model) {
   svg.append(el("line", { x1: plot.l, y1: plot.b, x2: plot.r, y2: plot.b, stroke: "#1B1A17", "stroke-width": 1.5 }));
   svg.append(el("line", { x1: plot.l, y1: plot.t, x2: plot.l, y2: plot.b, stroke: "#1B1A17", "stroke-width": 1.5 }));
   model.points.forEach((point, index) => {
-    const cx = xOf(point.x, xAxis, inner);
-    const cy = yOf(point.y, yAxis, inner);
+    const cx = xOf(point.x, xAxis, plot);
+    const cy = yOf(point.y, yAxis, plot);
     const circle = el("circle", {
       class: "bubble",
       cx,

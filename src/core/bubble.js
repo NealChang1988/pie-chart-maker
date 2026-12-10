@@ -49,3 +49,28 @@ export function computeBubble(points, options = {}) {
 
   return { ok: true, errors: [], points: drawn, xAxis, yAxis, maxRadius, maxSize };
 }
+
+/** Axis drawn on the chart. Same mapping for ticks and bubble centers, with room for the radius. */
+export function bubbleDisplayAxis(values, radius) {
+  const nums = (Array.isArray(values) ? values : []).filter((value) => Number.isFinite(value));
+  if (!nums.length) return niceAxis({ min: 0, max: 1, zeroBase: true });
+  const nonNeg = nums.every((value) => value >= 0);
+  const dataMin = Math.min(...nums);
+  const dataMax = Math.max(...nums);
+  const rad = Math.max(0, Number(radius) || 0);
+  const guess = 400;
+  let result = niceAxis({ min: nonNeg ? 0 : dataMin, max: dataMax, zeroBase: nonNeg });
+  for (let pass = 0; pass < 6; pass++) {
+    const span = Math.max(result.max - result.min, 1e-6);
+    const pad = (rad + 8) * span / guess;
+    result = niceAxis({
+      min: nonNeg ? 0 : dataMin - pad,
+      max: dataMax + pad,
+      zeroBase: nonNeg,
+    });
+  }
+  if (nonNeg && result.min < 0) {
+    result = niceAxis({ min: 0, max: Math.max(result.max, dataMax, 0), zeroBase: true });
+  }
+  return result;
+}
