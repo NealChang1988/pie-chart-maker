@@ -483,6 +483,10 @@ function evalWord(state, locale, lang) {
       shown = info.shown;
       return info;
     },
+    syncSummary(info) {
+      if (!top || !info || !Number.isFinite(info.shown)) return;
+      this.summary = t(lang, "summaryWord", { n: info.shown, word: top.word, count: formatNumber(top.count, locale, 2) });
+    },
     afterDraw(info) {
       if (info && info.shown < info.total) return [t(lang, "showing", { x: info.shown, y: info.total })];
       return [];
