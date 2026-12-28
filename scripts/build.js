@@ -10,7 +10,7 @@ import { PAGES, INFO } from "./content.js";
 import { iconPng, ogImage } from "./png.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'";
+const CSP = "default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self'; img-src 'self' data: blob: https://www.google-analytics.com https://region1.google-analytics.com https://www.googletagmanager.com https://*.google-analytics.com; font-src 'self'; connect-src https://www.google-analytics.com https://region1.google-analytics.com https://www.googletagmanager.com https://*.google-analytics.com; form-action 'none'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'";
 
 const COPY = {
   en: {
@@ -148,7 +148,26 @@ function renderLangs(page) {
   return `<nav class="langs" aria-label="Language">${links.join('<span aria-hidden="true">·</span>')}</nav>`;
 }
 
-function head(page, origin, noindex) {
+function jsonLd(page, origin) {
+  const data = {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    name: page.title,
+    url: abs(origin, page.path),
+    description: page.description,
+    applicationCategory: "UtilitiesApplication",
+    operatingSystem: "Any",
+    inLanguage: page.lang,
+    offers: {
+      "@type": "Offer",
+      price: "0",
+      priceCurrency: "USD",
+    },
+  };
+  return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
+}
+
+function head(page, origin, noindex, extraHead = "") {
   const copyTitle = page.title;
   const url = abs(origin, page.path);
   const image = abs(origin, `/og/${page.tool || "pie"}.png`);
@@ -178,6 +197,8 @@ ${alternates}
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/assets/styles.css">
+${extraHead}
+<script src="/assets/analytics.js"></script>
 </head>`;
 }
 
@@ -202,7 +223,7 @@ function toolHtml(page, origin, noindex) {
     : "";
   const related = page.related.map(([href, label]) => `<li><a href="${esc(href)}">${esc(label)}</a></li>`).join("");
   const faq = page.faq.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join("");
-  return `${head(page, origin, noindex)}
+  return `${head(page, origin, noindex, jsonLd(page, origin))}
 <body data-tool="${esc(page.tool)}" data-lang="${esc(page.lang)}" data-locale="${esc(page.locale)}">
 ${renderHeader(page.lang, page, page.path)}
 <main><div class="wrap">
@@ -270,10 +291,10 @@ function aboutBody() {
 }
 
 function privacyBody() {
-  return `<p>The numbers and text you type, and the files you open, never leave your browser. Nothing is uploaded.</p>
+  return `<p>The numbers and text you type, and the files you open, never leave your browser. Nothing is uploaded. Chart data stays in this browser.</p>
 <p>A share link keeps your data after the # mark. Browsers do not send that part of the address to servers.</p>
 <p>Settings such as palette, font, decimals, and similar display options are kept in this browser's local storage only.</p>
-<p>We set no cookies ourselves.</p>
+<p>This site uses privacy-focused Google Analytics to count visits. Google Analytics sets a <code>_ga</code> cookie. Ad personalization is disabled. Query strings and hashes are stripped from the page address and the referrer before they are sent. Chart data stays in your browser and is not sent to Google Analytics.</p>
 <p>The site may show third-party ads (for example Google AdSense) in the future. Those ads would use cookies. This page will be updated before that happens.</p>
 <p>To get in touch, <a href="mailto:alan.chang198807@gmail.com">Send feedback by email</a>.</p>`;
 }
@@ -350,6 +371,7 @@ export async function buildSite({ outDir, siteUrl, noindex = false } = {}) {
   cpSync(path.join(root, "src/core"), path.join(dest, "assets/core"), { recursive: true });
   cpSync(path.join(root, "src/ui"), path.join(dest, "assets/ui"), { recursive: true });
   cpSync(path.join(root, "src/styles.css"), path.join(dest, "assets/styles.css"));
+  cpSync(path.join(root, "src/analytics.js"), path.join(dest, "assets/analytics.js"));
 
   for (const page of PAGES) {
     const file = page.path === "/" ? "index.html" : `${page.path.replace(/^\//, "").replace(/\/$/, "")}/index.html`;
