@@ -455,7 +455,7 @@ export const INFO = {
   privacy: {
     path: "/privacy",
     title: "Privacy",
-    description: "Numbers and files stay in your browser. Settings stay on this device. Future ads would be explained here first.",
+    description: "Numbers and files stay in your browser. Privacy-focused Google Analytics counts visits. Chart data is not sent.",
     h1: "Privacy",
   },
 };

@@ -56,8 +56,11 @@ test("built site matches the page, language, and file checklist", async () => {
     const text = visible(html).toLowerCase();
     for (const banned of BANNED) assert.equal(banned.test(text), false, `${page.path} ${banned}`);
     assert.equal(/<form[\s>]/i.test(html), false);
-    assert.equal(/<script(?![^>]*\ssrc=)[^>]*>[\s\S]*?<\/script>/i.test(html), false);
+    const inlineScripts = [...html.matchAll(/<script(?![^>]*\ssrc=)([^>]*)>([\s\S]*?)<\/script>/gi)];
+    assert.equal(inlineScripts.length, 1, page.path);
+    assert.match(inlineScripts[0][1], /type="application\/ld\+json"/);
     assert.equal(/<script[^>]+src="https?:/i.test(html), false);
+    assert.match(html, /<script src="\/assets\/analytics\.js"><\/script>/);
     assert.equal(/adsbygoogle|ads\.txt|<ins /i.test(html), false);
     const related = [...html.matchAll(/<nav class="related"[\s\S]*?<\/nav>/g)][0][0];
     const count = [...related.matchAll(/<a /g)].length;
@@ -69,11 +72,18 @@ test("built site matches the page, language, and file checklist", async () => {
     assert.match(html, new RegExp(`<title>${info.title}</title>`));
     assert.match(html, new RegExp(`<h1>${info.title}</h1>`));
     assert.match(html, /mailto:alan\.chang198807@gmail\.com/);
+    assert.match(html, /<script src="\/assets\/analytics\.js"><\/script>/);
+    assert.equal(/application\/ld\+json/.test(html), false);
+    assert.equal(/<script(?![^>]*\ssrc=)[^>]*>[\s\S]*?<\/script>/i.test(html), false);
     assert.equal(titles.has(info.title), false);
     titles.add(info.title);
   }
   assert.equal(fs.existsSync(path.join(outDir, "404.html")), true);
-  assert.match(fs.readFileSync(path.join(outDir, "404.html"), "utf8"), /<a href="\/">/);
+  const missing = fs.readFileSync(path.join(outDir, "404.html"), "utf8");
+  assert.match(missing, /<a href="\/">/);
+  assert.match(missing, /<script src="\/assets\/analytics\.js"><\/script>/);
+  assert.equal(/application\/ld\+json/.test(missing), false);
+  assert.equal(/<script(?![^>]*\ssrc=)[^>]*>[\s\S]*?<\/script>/i.test(missing), false);
 
   const groups = new Map();
   for (const page of PAGES) {
@@ -110,12 +120,16 @@ test("built site matches the page, language, and file checklist", async () => {
   assert.equal(/Disallow: \//.test(robots), false);
   const headers = fs.readFileSync(path.join(outDir, "_headers"), "utf8");
   assert.match(headers, /default-src 'self'/);
-  assert.match(headers, /script-src 'self'/);
-  assert.match(headers, /img-src 'self' data: blob:/);
-  assert.match(headers, /connect-src 'none'/);
+  assert.match(headers, /script-src 'self' https:\/\/www\.googletagmanager\.com/);
+  assert.match(headers, /img-src 'self' data: blob: https:\/\/www\.google-analytics\.com https:\/\/region1\.google-analytics\.com https:\/\/www\.googletagmanager\.com https:\/\/\*\.google-analytics\.com/);
+  assert.match(headers, /connect-src https:\/\/www\.google-analytics\.com https:\/\/region1\.google-analytics\.com https:\/\/www\.googletagmanager\.com https:\/\/\*\.google-analytics\.com/);
+  assert.equal(/unsafe-inline/.test(headers), false);
+  assert.equal(/unsafe-eval/.test(headers), false);
   assert.match(headers, /X-Content-Type-Options: nosniff/);
   assert.match(headers, /Referrer-Policy: strict-origin-when-cross-origin/);
   assert.equal(/noindex/.test(headers), false);
+  assert.equal(fs.existsSync(path.join(outDir, "assets/analytics.js")), true);
+  assert.equal(fs.existsSync(path.join(outDir, "llms.txt")), false);
 
   const manifest = JSON.parse(fs.readFileSync(path.join(outDir, "manifest.webmanifest"), "utf8"));
   assert.equal(manifest.name, "Chart & Word Cloud Maker");
