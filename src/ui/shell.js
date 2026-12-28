@@ -345,6 +345,11 @@ function renderVennInputs(ui, root) {
   root.append(fieldLabel(t(lang, "pasteLabel"), paste));
   const file = inputEl({ id: "file-input", type: "file", accept: ".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain" });
   root.append(fieldLabel(t(lang, "openFile"), file));
+  appendVennSets(ui, root);
+}
+
+function appendVennSets(ui, root) {
+  const { lang, state } = ui;
   (state.sets || []).forEach((set, index) => {
     const name = inputEl({ class: "set-name", type: "text", "data-set": String(index) });
     name.value = set.name || "";
@@ -359,6 +364,19 @@ function renderVennInputs(ui, root) {
     root.append(block);
   });
   if ((state.sets || []).length < 3) root.append(button("btn-add-set", t(lang, "addGroup"), "download"));
+}
+
+function refreshVennInputs(ui) {
+  const root = ui.input;
+  const btnRow = root.querySelector(".btn-row");
+  root.querySelectorAll(".set-block").forEach((node) => node.remove());
+  root.querySelector("#btn-add-set")?.remove();
+  const holder = document.createElement("div");
+  appendVennSets(ui, holder);
+  while (holder.firstChild) {
+    if (btnRow) btnRow.before(holder.firstChild);
+    else root.append(holder.firstChild);
+  }
 }
 
 function renderSettings(ui) {
@@ -736,12 +754,14 @@ function applyText(ui, text) {
     return;
   }
   const area = document.getElementById("paste-area");
-  const keepArea = !!(area && area.isConnected && document.activeElement === area && ui.tool !== "venn");
+  const keepArea = !!(area && area.isConnected && document.activeElement === area);
   const parsed = interpretPaste(ui.tool, text, ui.locale, ui.state);
   Object.assign(ui.state, parsed);
   if (!ui.state.rows?.length && ui.tool !== "venn") ui.state.rows = [["", ""]];
-  if (keepArea) refreshEditor(ui);
-  else {
+  if (keepArea) {
+    if (ui.tool === "venn") refreshVennInputs(ui);
+    else refreshEditor(ui);
+  } else {
     renderInputs(ui);
     const fresh = document.getElementById("paste-area");
     if (fresh && ui.tool !== "word") fresh.value = text;
