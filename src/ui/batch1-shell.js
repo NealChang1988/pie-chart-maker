@@ -549,7 +549,25 @@ function label(text) {
 
 function trackAction(name) {
   window.dataLayer = window.dataLayer || [];
-  window.dataLayer.push(["event", name]);
+  if (typeof window.gtag !== "function") {
+    window.gtag = function gtag() {
+      window.dataLayer.push(arguments);
+    };
+  }
+  const cleanUrl = window.location.origin + window.location.pathname;
+  let cleanRef = "";
+  if (document.referrer) {
+    try {
+      const referrerUrl = new URL(document.referrer);
+      cleanRef = referrerUrl.origin + referrerUrl.pathname;
+    } catch {
+      cleanRef = "";
+    }
+  }
+  window.gtag("event", name, {
+    page_location: cleanUrl,
+    page_referrer: cleanRef,
+  });
 }
 
 function bind(ui) {
@@ -1167,8 +1185,9 @@ function liveSvg() {
 function exportSvgNode(ui) {
   const host = document.createElement("div");
   host.dataset.export = "1";
-  host.dataset.cssWidth = "661";
-  host.style.cssText = "position:absolute;left:0;top:0;width:661.421875px;opacity:0;pointer-events:none";
+  const exportWidth = ui.tool === "sipoc" ? 980 : 661;
+  host.dataset.cssWidth = String(exportWidth);
+  host.style.cssText = `position:absolute;left:0;top:0;width:${exportWidth}px;opacity:0;pointer-events:none`;
   document.body.append(host);
   try {
     ui.lastView?.draw(host);

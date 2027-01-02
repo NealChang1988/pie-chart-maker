@@ -417,6 +417,9 @@ body[data-tool="comparison"] .editor-scroll table.editor td:first-child input { 
   body[data-tool="orgchart"] .tool-grid {
     grid-template-columns: minmax(640px, 1.35fr) minmax(0, 0.9fr);
   }
+  body[data-tool="sipoc"] .tool-grid {
+    grid-template-columns: minmax(260px, 0.48fr) minmax(0, 2.1fr);
+  }
 }
 
 .field, .check {

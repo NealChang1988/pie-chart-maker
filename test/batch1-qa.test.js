@@ -420,6 +420,15 @@ test("QA polish: collapse, labels, GA4 actions, columns, and gauge export lock",
     assert.equal(collapsed.text.includes("Scheduler"), false);
     assert.equal(collapsed.text.includes("Analyst"), false);
     assert.match(collapsed.badge, /\+2/);
+    const badgeClear = await page.evaluate(`(() => {
+      const node = [...document.querySelectorAll(".org-node")].find((item) => item.textContent.includes("Operations Lead"));
+      const badge = node.querySelector(".org-collapse-badge").getBoundingClientRect();
+      const texts = [...node.querySelectorAll("text")].filter((item) => !item.classList.contains("org-collapse-badge")).map((item) => item.getBoundingClientRect());
+      const hit = texts.some((box) => badge.left < box.right && badge.right > box.left && badge.top < box.bottom && badge.bottom > box.top);
+      return { hit, badgeTop: badge.top, titleBottom: Math.max(...texts.map((box) => box.bottom)) };
+    })()`);
+    assert.equal(badgeClear.hit, false);
+    assert.ok(badgeClear.badgeTop >= badgeClear.titleBottom - 1);
     const exported = await page.evaluate(`(async () => {
       const blobs = [];
       const orig = URL.createObjectURL.bind(URL);
@@ -439,6 +448,13 @@ test("QA polish: collapse, labels, GA4 actions, columns, and gauge export lock",
     await page.goto(`${origin}/org-chart-maker/`);
     await clickOrg("Operations Lead");
     assert.equal(await page.evaluate(`document.querySelector("#chart-canvas").textContent.includes("Scheduler")`), false);
+    const mobileBadge = await page.evaluate(`(() => {
+      const node = [...document.querySelectorAll(".org-node")].find((item) => item.textContent.includes("Operations Lead"));
+      const badge = node.querySelector(".org-collapse-badge").getBoundingClientRect();
+      const texts = [...node.querySelectorAll("text")].filter((item) => !item.classList.contains("org-collapse-badge")).map((item) => item.getBoundingClientRect());
+      return texts.some((box) => badge.left < box.right && badge.right > box.left && badge.top < box.bottom && badge.bottom > box.top);
+    })()`);
+    assert.equal(mobileBadge, false);
     await clickOrg("Operations Lead");
     await page.evaluate(`(() => {
       const select = document.querySelector("#set-orient");
@@ -557,16 +573,20 @@ test("QA polish: collapse, labels, GA4 actions, columns, and gauge export lock",
 
     await page.goto(`${origin}/sipoc-diagram-maker/`);
     const sipoc = await page.evaluate(`(() => {
-      const nodes = [...document.querySelectorAll("#chart-canvas text")];
-      const def = nodes.find((node) => node.textContent.includes("People") && node.textContent.includes("provide"));
-      const lines = [...(def?.querySelectorAll("tspan") || [])].map((node) => node.textContent.trim()).filter(Boolean);
-      return lines.length ? lines : [def?.textContent || ""];
+      const wanted = ["provide inputs", "process uses", "into outputs", "process delivers", "receive the"];
+      return wanted.map((needle) => {
+        const def = [...document.querySelectorAll("#chart-canvas text")].find((node) => node.textContent.includes(needle));
+        const lines = [...(def?.querySelectorAll("tspan") || [])].map((node) => node.textContent.trim()).filter(Boolean);
+        return lines.length ? lines : [def?.textContent || ""];
+      });
     })()`);
-    assert.ok(sipoc.length >= 1);
-    const wordCounts = sipoc.map((line) => line.split(/\s+/).filter(Boolean).length);
-    assert.ok(wordCounts.filter((count) => count >= 2).length >= wordCounts.length - 1, sipoc.join(" | "));
-    assert.ok(wordCounts.every((count) => count <= 4), sipoc.join(" | "));
-    assert.ok(Math.max(...wordCounts) >= 2);
+    for (const lines of sipoc) {
+      assert.ok(lines.length >= 1, lines.join(" | "));
+      for (const line of lines) {
+        const count = line.split(/\s+/).filter(Boolean).length;
+        assert.ok(count >= 2 && count <= 4, line);
+      }
+    }
 
     for (const href of PAGES) {
       await page.goto(`${origin}${href}?utm_source=test&secret=abc#frag`);
@@ -583,13 +603,43 @@ test("QA polish: collapse, labels, GA4 actions, columns, and gauge export lock",
       await sleep(60);
       await page.evaluate(`document.querySelector("#btn-download-svg").click()`);
       await sleep(40);
-      const after = await page.evaluate(`(window.dataLayer || []).map((entry) => Array.from(entry).slice(0, 2))`);
-      assert.equal(after.some((entry) => entry[0] === "event" && entry[1] === "copy_result"), true, href);
-      assert.equal(after.some((entry) => entry[0] === "event" && entry[1] === "download_svg"), true, href);
-      assert.equal(after.filter((entry) => entry[0] === "config").length, 1, href);
+      const after = await page.evaluate(`(window.dataLayer || []).map((entry) => ({
+        kind: Object.prototype.toString.call(entry),
+        parts: Array.from(entry),
+      }))`);
+      const copyEvent = after.find((entry) => entry.parts[0] === "event" && entry.parts[1] === "copy_result");
+      assert.equal(copyEvent?.kind, "[object Arguments]", href);
+      assert.equal(String(copyEvent.parts[2].page_location).includes("?"), false, href);
+      assert.equal(String(copyEvent.parts[2].page_location).includes("#"), false, href);
+      assert.equal(after.some((entry) => entry.parts[0] === "event" && entry.parts[1] === "copy_result"), true, href);
+      assert.equal(after.some((entry) => entry.parts[0] === "event" && entry.parts[1] === "download_svg"), true, href);
+      assert.equal(after.filter((entry) => entry.parts[0] === "config").length, 1, href);
       assert.equal(JSON.stringify(after).includes("utm_source"), false, href);
       void views;
     }
+
+    await page.send("Network.enable");
+    const hits = [];
+    const onNet = (msg) => {
+      if (msg.method === "Network.requestWillBeSent") hits.push(msg.params.request.url);
+    };
+    page.handlers.push(onNet);
+    await page.goto(`${origin}/pareto-chart-maker/?utm_source=test&secret=abc#frag`);
+    await page.waitFor(`typeof window.gtag === "function"`);
+    await page.evaluate(`(() => {
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => {} } });
+      document.querySelector("#btn-copy-result").click();
+    })()`);
+    const started = Date.now();
+    while (Date.now() - started < 8000 && !hits.some((url) => url.includes("copy_result"))) await sleep(100);
+    page.handlers = page.handlers.filter((item) => item !== onNet);
+    const collect = hits.find((url) => url.includes("copy_result")) || "";
+    assert.match(collect, /copy_result/);
+    assert.match(collect, /[?&]npa=1(?:&|$)/);
+    assert.match(collect, /[?&]gcs=G101(?:&|$)/);
+    assert.equal(collect.includes("utm_source"), false);
+    assert.equal(collect.includes("secret=abc"), false);
+    assert.equal(/%23frag|#frag/.test(collect), false);
   });
   if (run?.skipped) return;
 });
