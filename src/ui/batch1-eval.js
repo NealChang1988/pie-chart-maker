@@ -449,6 +449,9 @@ export function pasteBatch1(tool, text, state) {
     if (rows[0] && /^id$/i.test(rows[0][0] || "")) rows = rows.slice(1);
     return { rows: rows.map((row) => [row[0] ?? "", row[1] ?? "", row[2] ?? "", row[3] ?? ""]).slice(0, 150), hint: "" };
   }
+  if (tool === "gauge") {
+    return parseGaugePaste(text);
+  }
   if (tool === "sipoc") {
     if (rows[0] && /supplier/i.test(rows[0][0] || "")) rows = rows.slice(1);
     const columns = { Suppliers: [], Inputs: [], Process: [], Outputs: [], Customers: [] };
@@ -460,6 +463,34 @@ export function pasteBatch1(tool, text, state) {
     return { columns, hint: "" };
   }
   return { hint: "" };
+}
+
+function parseGaugePaste(text) {
+  const raw = String(text ?? "").trim();
+  if (!raw) return { hint: "" };
+  const found = {};
+  for (const line of raw.split(/\n/)) {
+    const match = line.match(/^\s*(value|min|minimum|max|maximum|unit|target)\s*[:=]\s*(.+?)\s*$/i);
+    if (!match) continue;
+    const key = match[1].toLowerCase();
+    if (key === "minimum") found.min = match[2];
+    else if (key === "maximum") found.max = match[2];
+    else found[key] = match[2];
+  }
+  if (found.value || found.min || found.max || found.unit || found.target) {
+    return { ...found, hint: "" };
+  }
+  const parts = raw.split(/[,\t]/).map((part) => part.trim()).filter(Boolean);
+  const numeric = (part) => part != null && /^[-+]?\d*\.?\d+$/.test(part);
+  if (parts.length >= 1 && parts.length <= 5 && numeric(parts[0]) && (parts[1] == null || numeric(parts[1])) && (parts[2] == null || numeric(parts[2]))) {
+    const next = { value: parts[0], hint: "" };
+    if (parts[1] != null) next.min = parts[1];
+    if (parts[2] != null) next.max = parts[2];
+    if (parts[3] != null) next.unit = parts[3];
+    if (parts[4] != null) next.target = parts[4];
+    return next;
+  }
+  return { hint: "Paste gauge values as value, min, max, unit or as lines like value: 72." };
 }
 
 void FONT_STACKS;

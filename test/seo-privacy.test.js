@@ -147,8 +147,8 @@ test("built pages keep strict CSP, privacy disclosure, and WebApplication JSON-L
 
   const headers = fs.readFileSync(path.join(outDir, "_headers"), "utf8");
   assert.match(headers, /script-src 'self' https:\/\/www\.googletagmanager\.com/);
-  assert.match(headers, /connect-src https:\/\/www\.google-analytics\.com https:\/\/region1\.google-analytics\.com https:\/\/www\.googletagmanager\.com https:\/\/\*\.google-analytics\.com/);
-  assert.match(headers, /img-src 'self' data: blob: https:\/\/www\.google-analytics\.com https:\/\/region1\.google-analytics\.com https:\/\/www\.googletagmanager\.com https:\/\/\*\.google-analytics\.com/);
+  assert.match(headers, /connect-src https:\/\/www\.google-analytics\.com https:\/\/region1\.google-analytics\.com https:\/\/www\.googletagmanager\.com https:\/\/\*\.google-analytics\.com https:\/\/www\.google\.com/);
+  assert.match(headers, /img-src 'self' data: blob: https:\/\/www\.google-analytics\.com https:\/\/region1\.google-analytics\.com https:\/\/www\.googletagmanager\.com https:\/\/\*\.google-analytics\.com https:\/\/www\.google\.com/);
   assert.equal(/unsafe-inline/.test(headers), false);
   assert.equal(/unsafe-eval/.test(headers), false);
 

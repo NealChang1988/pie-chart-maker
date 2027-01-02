@@ -10,7 +10,7 @@ import { PAGES, INFO } from "./content.js";
 import { iconPng, ogImage } from "./png.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const CSP = "default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self'; img-src 'self' data: blob: https://www.google-analytics.com https://region1.google-analytics.com https://www.googletagmanager.com https://*.google-analytics.com; font-src 'self'; connect-src https://www.google-analytics.com https://region1.google-analytics.com https://www.googletagmanager.com https://*.google-analytics.com; form-action 'none'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'";
+const CSP = "default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self'; img-src 'self' data: blob: https://www.google-analytics.com https://region1.google-analytics.com https://www.googletagmanager.com https://*.google-analytics.com https://www.google.com; font-src 'self'; connect-src https://www.google-analytics.com https://region1.google-analytics.com https://www.googletagmanager.com https://*.google-analytics.com https://www.google.com; form-action 'none'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'";
 
 const COPY = {
   en: {

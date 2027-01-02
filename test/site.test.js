@@ -122,8 +122,8 @@ test("built site matches the page, language, and file checklist", async () => {
   const headers = fs.readFileSync(path.join(outDir, "_headers"), "utf8");
   assert.match(headers, /default-src 'self'/);
   assert.match(headers, /script-src 'self' https:\/\/www\.googletagmanager\.com/);
-  assert.match(headers, /img-src 'self' data: blob: https:\/\/www\.google-analytics\.com https:\/\/region1\.google-analytics\.com https:\/\/www\.googletagmanager\.com https:\/\/\*\.google-analytics\.com/);
-  assert.match(headers, /connect-src https:\/\/www\.google-analytics\.com https:\/\/region1\.google-analytics\.com https:\/\/www\.googletagmanager\.com https:\/\/\*\.google-analytics\.com/);
+  assert.match(headers, /img-src 'self' data: blob: https:\/\/www\.google-analytics\.com https:\/\/region1\.google-analytics\.com https:\/\/www\.googletagmanager\.com https:\/\/\*\.google-analytics\.com https:\/\/www\.google\.com/);
+  assert.match(headers, /connect-src https:\/\/www\.google-analytics\.com https:\/\/region1\.google-analytics\.com https:\/\/www\.googletagmanager\.com https:\/\/\*\.google-analytics\.com https:\/\/www\.google\.com/);
   assert.equal(/unsafe-inline/.test(headers), false);
   assert.equal(/unsafe-eval/.test(headers), false);
   assert.match(headers, /X-Content-Type-Options: nosniff/);

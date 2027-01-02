@@ -97,12 +97,13 @@ export function mountBatch1() {
     timer: 0,
     hydrating: true,
     hint: "",
+    pasteText: "",
   };
   const savedSettings = readJson(SETTINGS_KEY)?.[tool];
   if (savedSettings) ui.state.settings = { ...batch1Defaults(tool), ...savedSettings };
   if (readSaveFlag(tool)) {
     const savedData = readJson(DATA_KEY)?.[tool];
-    if (savedData) ui.state = { ...ui.state, ...savedData, settings: ui.state.settings };
+    if (savedData) ui.state = { ...ui.state, ...savedData, settings: { ...ui.state.settings, ...(savedData.settings || {}) } };
   }
   renderAll(ui);
   ui.hydrating = false;
@@ -152,10 +153,13 @@ function writeSettings(ui) {
 function writeData(ui) {
   if (ui.hydrating || !readSaveFlag(ui.tool)) return;
   const all = readJson(DATA_KEY) || {};
-  const snap = clone(ui.state);
-  delete snap.settings;
-  all[ui.tool] = snap;
+  all[ui.tool] = clone(ui.state);
   writeJson(DATA_KEY, all);
+}
+
+function persist(ui) {
+  writeSettings(ui);
+  writeData(ui);
 }
 
 function setStatus(ui, message) {
@@ -168,10 +172,13 @@ function renderInputs(ui) {
   const paste = area();
   paste.id = "paste-area";
   paste.rows = 3;
+  paste.value = ui.pasteText || "";
   const file = input({ id: "file-input", type: "file", accept: ".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain" });
   const note = document.createElement("p");
   note.className = "fine";
-  note.textContent = "Paste up to 200 KB. The file is read in this browser and is not uploaded.";
+  note.textContent = ui.tool === "gauge"
+    ? "Paste up to 200 KB. Use value, min, max, unit or lines like value: 72. The file is read in this browser and is not uploaded."
+    : "Paste up to 200 KB. The file is read in this browser and is not uploaded.";
   root.append(field("Paste from a spreadsheet (Tab or comma separated)", paste), field("Open a UTF-8 CSV file", file), note);
   root.append(buildEditor(ui));
   const row = document.createElement("div");
@@ -214,7 +221,7 @@ function buildEditor(ui) {
 
 function buildGrid(ui) {
   const table = document.createElement("table");
-  table.className = "editor";
+  table.className = "editor keep-head";
   const headers = ui.state.headers || [];
   const thead = document.createElement("thead");
   const hr = document.createElement("tr");
@@ -232,7 +239,7 @@ function buildGrid(ui) {
     const tr = document.createElement("tr");
     row.forEach((cell, c) => {
       const td = document.createElement("td");
-      const box = input({ class: "cell", type: "text", "data-row": String(r), "data-col": String(c) });
+      const box = input({ class: `cell cell-col-${c}`, type: "text", "data-row": String(r), "data-col": String(c) });
       box.value = cell ?? "";
       td.append(box);
       tr.append(td);
@@ -289,7 +296,7 @@ function columnEditor(side, items) {
 
 function buildRaci(ui) {
   const table = document.createElement("table");
-  table.className = "editor raci-editor";
+  table.className = "editor raci-editor keep-head";
   const thead = document.createElement("thead");
   const hr = document.createElement("tr");
   const taskTh = document.createElement("th");
@@ -337,7 +344,7 @@ function buildRaci(ui) {
 
 function buildComparison(ui) {
   const table = document.createElement("table");
-  table.className = "editor compare-editor";
+  table.className = "editor compare-editor keep-head";
   const thead = document.createElement("thead");
   const hr = document.createElement("tr");
   const featureTh = document.createElement("th");
@@ -376,6 +383,7 @@ function buildComparison(ui) {
 
 function buildGauge(ui) {
   const holder = document.createElement("div");
+  holder.className = "gauge-editor";
   const value = input({ id: "gauge-value", type: "text", inputmode: "decimal" });
   value.value = ui.state.value ?? "";
   const min = input({ id: "gauge-min", type: "text", inputmode: "decimal" });
@@ -539,10 +547,11 @@ function label(text) {
 function bind(ui) {
   ui.input.oninput = (event) => onInput(ui, event);
   ui.input.onchange = (event) => {
+    if (event.target && !event.target.isConnected) return;
     if (event.target?.id === "file-input") onFile(ui, event.target);
     else if (event.target?.id === "chk-save-data") {
       writeSaveFlag(ui.tool, event.target.checked);
-      if (event.target.checked) writeData(ui);
+      if (event.target.checked) persist(ui);
       else {
         const all = readJson(DATA_KEY) || {};
         delete all[ui.tool];
@@ -553,12 +562,12 @@ function bind(ui) {
   ui.input.onclick = (event) => onClick(ui, event);
   ui.settings.oninput = () => {
     readSettings(ui);
-    writeSettings(ui);
+    persist(ui);
     schedule(ui);
   };
   ui.settings.onchange = () => {
     readSettings(ui);
-    writeSettings(ui);
+    persist(ui);
     schedule(ui);
   };
   ui.actions.querySelector("#btn-copy-result").onclick = async () => {
@@ -611,12 +620,13 @@ function bind(ui) {
 
 function onInput(ui, event) {
   const target = event.target;
+  if (target && !target.isConnected) return;
   if (target?.id === "paste-area") {
     applyPaste(ui, target.value);
     return;
   }
   readDom(ui);
-  writeData(ui);
+  persist(ui);
   schedule(ui);
 }
 
@@ -753,8 +763,9 @@ function onClick(ui, event) {
     ui.state = batch1Example(ui.tool);
     ui.state.settings = settings;
     ui.hint = "";
+    ui.pasteText = "";
     renderAll(ui);
-    writeData(ui);
+    persist(ui);
     return;
   }
   if (target.id === "btn-clear") {
@@ -762,8 +773,11 @@ function onClick(ui, event) {
     ui.state = emptyBatch1(ui.tool);
     ui.state.settings = settings;
     ui.hint = "";
+    ui.pasteText = "";
+    ui.ignorePaste = true;
     renderAll(ui);
-    writeData(ui);
+    persist(ui);
+    ui.ignorePaste = false;
     return;
   }
   if (target.id === "btn-reset") {
@@ -783,7 +797,7 @@ function onClick(ui, event) {
     ui.state.rightHeader = next.rightHeader;
     renderInputs(ui);
     renderOutput(ui);
-    writeData(ui);
+    persist(ui);
     return;
   }
   if (target.id === "btn-transpose") {
@@ -793,14 +807,14 @@ function onClick(ui, event) {
     ui.state.grid = next.grid;
     renderInputs(ui);
     renderOutput(ui);
-    writeData(ui);
+    persist(ui);
     return;
   }
   if (target.id === "btn-add-row") {
     addRow(ui);
     renderInputs(ui);
     renderOutput(ui);
-    writeData(ui);
+    persist(ui);
     return;
   }
   if (target.id === "btn-add-role" && ui.state.roles.length < 12) {
@@ -808,6 +822,7 @@ function onClick(ui, event) {
     ui.state.grid.forEach((row) => row.push(""));
     renderInputs(ui);
     renderOutput(ui);
+    persist(ui);
     return;
   }
   if (target.id === "btn-add-item" && ui.state.items.length < 8) {
@@ -815,6 +830,7 @@ function onClick(ui, event) {
     ui.state.grid.forEach((row) => row.push(""));
     renderInputs(ui);
     renderOutput(ui);
+    persist(ui);
     return;
   }
   if (target.id === "btn-add-left" || target.id === "btn-add-right") {
@@ -822,6 +838,7 @@ function onClick(ui, event) {
     if ((ui.state[side] || []).length < 20) ui.state[side].push("");
     renderInputs(ui);
     renderOutput(ui);
+    persist(ui);
     return;
   }
   if (target.id?.startsWith("btn-add-") && SIPOC_COLUMNS.includes(target.id.slice(8))) {
@@ -829,6 +846,10 @@ function onClick(ui, event) {
     if ((ui.state.columns[name] || []).length < 10) ui.state.columns[name].push("");
     renderInputs(ui);
     renderOutput(ui);
+    persist(ui);
+    const added = ui.input.querySelector(`.col-block[data-side="${name}"] input[data-index="${ui.state.columns[name].length - 1}"]`);
+    added?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    added?.focus();
     return;
   }
   if (target.classList.contains("btn-remove-row")) {
@@ -836,6 +857,7 @@ function onClick(ui, event) {
     if (ui.state.rows.length > 1) ui.state.rows.splice(index, 1);
     renderInputs(ui);
     renderOutput(ui);
+    persist(ui);
     return;
   }
   if (target.classList.contains("btn-up-row") || target.classList.contains("btn-down-row")) {
@@ -847,6 +869,7 @@ function onClick(ui, event) {
     } else if (ui.state.rows) ui.state.rows = moveIndex(ui.state.rows, index, to);
     renderInputs(ui);
     renderOutput(ui);
+    persist(ui);
     return;
   }
   if (target.classList.contains("btn-item-left") || target.classList.contains("btn-item-right")) {
@@ -856,6 +879,7 @@ function onClick(ui, event) {
     ui.state.grid = ui.state.grid.map((row) => moveIndex(row, index, to));
     renderInputs(ui);
     renderOutput(ui);
+    persist(ui);
     return;
   }
   if (target.classList.contains("btn-highlight")) {
@@ -865,6 +889,7 @@ function onClick(ui, event) {
     else set.add(index);
     ui.state.highlights = [...set];
     renderOutput(ui);
+    persist(ui);
     return;
   }
   if (target.classList.contains("btn-col-del") || target.classList.contains("btn-col-up") || target.classList.contains("btn-col-down")) {
@@ -877,6 +902,7 @@ function onClick(ui, event) {
     else moveIndexInPlace(list, index, target.classList.contains("btn-col-up") ? index - 1 : index + 1);
     renderInputs(ui);
     renderOutput(ui);
+    persist(ui);
     return;
   }
   if (target.id === "btn-zoom-in") {
@@ -905,6 +931,7 @@ function onClick(ui, event) {
     else set.add(id);
     ui.state.collapsed = [...set];
     renderOutput(ui);
+    persist(ui);
   }
 }
 
@@ -928,7 +955,13 @@ function addRow(ui) {
   }
 }
 
+function pasteHasData(parsed) {
+  return ["rows", "left", "right", "tasks", "roles", "features", "items", "columns", "value", "min", "max", "unit", "target", "leftHeader", "rightHeader"].some((key) => parsed[key] != null);
+}
+
 function applyPaste(ui, text) {
+  if (ui.ignorePaste) return;
+  ui.pasteText = text;
   if (new Blob([text]).size > PASTE_LIMIT) {
     ui.hint = "That paste is larger than 200 KB. Paste a smaller table.";
     renderOutput(ui);
@@ -936,19 +969,22 @@ function applyPaste(ui, text) {
   }
   const parsed = pasteBatch1(ui.tool, text, ui.state);
   ui.hint = parsed.hint || "";
-  if (parsed.hint) {
+  if (parsed.hint && !pasteHasData(parsed)) {
     renderOutput(ui);
     return;
   }
-  Object.assign(ui.state, parsed);
-  const areaNode = document.getElementById("paste-area");
-  const keep = areaNode && document.activeElement === areaNode;
-  if (keep) {
-    const editor = ui.input.querySelector(".editor-scroll, .two-col-editor, .sipoc-editor");
-    const fresh = buildEditor(ui);
-    if (editor) editor.replaceWith(fresh);
-  } else renderInputs(ui);
-  writeData(ui);
+  const next = { ...parsed };
+  delete next.hint;
+  Object.assign(ui.state, next);
+  const editor = ui.input.querySelector(".editor-scroll, .two-col-editor, .sipoc-editor, #gauge-value")?.closest(".editor-scroll")
+    || ui.input.querySelector(".editor-scroll, .two-col-editor, .sipoc-editor");
+  const fresh = buildEditor(ui);
+  if (ui.tool === "gauge") {
+    const current = ui.input.querySelector(".gauge-editor");
+    if (current) current.replaceWith(fresh);
+    else ui.input.querySelector(".btn-row")?.before(fresh);
+  } else if (editor) editor.replaceWith(fresh);
+  persist(ui);
   renderOutput(ui);
 }
 
@@ -968,10 +1004,15 @@ function schedule(ui) {
 function renderOutput(ui) {
   const view = evaluateBatch1(ui.tool, ui.state);
   ui.lastView = view;
+  const scroll = document.createElement("div");
+  scroll.className = "chart-scroll";
   const canvas = document.createElement("div");
   canvas.id = "chart-canvas";
-  ui.chart.replaceChildren(canvas);
+  scroll.append(canvas);
+  ui.chart.replaceChildren(scroll);
   if (!view.pauseExport) view.draw(canvas);
+  const drawn = canvas.querySelector("svg.chart-svg");
+  if (drawn) drawn.style.minWidth = `${drawn.getAttribute("width") || 640}px`;
   applyZoom(ui);
   const notes = document.createElement("div");
   notes.className = "notes";
@@ -1022,7 +1063,7 @@ function renderTable(ui, view) {
   const wrap = document.createElement("div");
   wrap.className = "editor-scroll";
   const table = document.createElement("table");
-  table.className = "results";
+  table.className = "results keep-head";
   const caption = document.createElement("caption");
   caption.textContent = view.table.caption;
   const thead = document.createElement("thead");

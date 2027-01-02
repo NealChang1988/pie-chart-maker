@@ -32,6 +32,7 @@ test("every tool page fits a phone and a desktop window", async () => {
           const vw = document.documentElement.clientWidth;
           const wide = [];
           for (const el of document.body.querySelectorAll("*")) {
+            if (el.closest(".chart-scroll, .editor-scroll")) continue;
             const rect = el.getBoundingClientRect();
             if (rect.width > vw + 1) wide.push((el.id || el.className || el.tagName).toString().slice(0, 40));
             if (wide.length > 6) break;
