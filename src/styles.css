@@ -107,6 +107,7 @@ header.site {
   border-radius: 8px;
   background: #fff;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .menu-icon, .menu-close { font-size: 1.25rem; line-height: 1; }
@@ -201,11 +202,54 @@ h2 { font-size: 1.3rem; line-height: 1.3; margin: 1.5rem 0 0.6rem; }
 
 .intro, .stay, .limits, .files-note, .settings-note, .fine, .summary { margin: 0.4rem 0; }
 
-.home-links { margin: 0 0 1rem; }
+.home-links, .more-charts { margin: 0 0 1rem; }
 
-.home-links ul, .related ul { display: flex; flex-wrap: wrap; gap: 0.35rem 0.8rem; padding: 0; margin: 0.4rem 0; list-style: none; }
+.home-links ul, .related ul, .more-charts ul { display: flex; flex-wrap: wrap; gap: 0.35rem 0.8rem; padding: 0; margin: 0.4rem 0; list-style: none; }
 
-.home-links a, .related a { text-decoration: none; }
+.home-links a, .related a, .more-charts a { text-decoration: none; }
+
+.more-charts a, .related a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.35rem 0.7rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.editor-scroll { overflow-x: auto; max-width: 100%; }
+
+.format-table { width: 100%; border-collapse: collapse; background: var(--card); }
+.format-table th, .format-table td { border-bottom: 1px solid var(--line); padding: 0.45rem; text-align: left; }
+
+.faq-open .faq-item {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.6rem 0.8rem;
+  margin: 0.45rem 0;
+}
+
+.faq-open h3 { font-size: 1.05rem; margin: 0 0 0.35rem; }
+
+.example-mark { font-weight: 700; }
+
+.two-col-editor, .sipoc-editor, .col-block { display: grid; gap: 0.5rem; }
+
+.col-item { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+
+.col-item input { flex: 1 1 10rem; }
+
+.static-preview {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.8rem;
+  margin: 1rem 0;
+}
+
+button.btn:disabled, .btn:disabled { opacity: 0.55; cursor: not-allowed; }
 
 details.more { margin-top: 0.4rem; }
 
@@ -232,7 +276,7 @@ details.more summary { min-height: 44px; display: flex; align-items: center; cur
 .tool-settings { grid-area: settings; min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.8rem; }
 .tool-table { grid-area: table; min-width: 0; }
 
-.chart-svg { display: block; width: 100%; height: auto; }
+.chart-svg { display: block; width: 100%; height: auto; overflow: hidden; }
 
 @media (min-width: 900px) {
   .tool-grid {
@@ -456,7 +500,7 @@ table.editor td, table.editor th { width: auto; }
 
 @media print {
   header.site, footer.site, .tool-input, .tool-actions, .tool-settings,
-  .how, .example-block, .faq, .related, .home-links, .intro, .stay, .limits,
+  .how, .example-block, .faq, .related, .home-links, .more-charts, .intro, .stay, .limits, .static-preview, .see-also,
   .files-note, .settings-note, #errors, #status, .notes, .summary, .fine {
     display: none !important;
   }

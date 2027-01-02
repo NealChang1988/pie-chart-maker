@@ -55,6 +55,12 @@ const NAV = [
       { id: "line", label: { en: "Line", de: "Liniendiagramm", ja: "折れ線グラフ" }, path: { en: "/line-graph-maker/", ja: "/ja/line-graph/" } },
       { id: "scatter", label: { en: "Scatter", de: "Streudiagramm", ja: "散布図" }, path: { en: "/scatter-plot-maker/" } },
       { id: "bubble", label: { en: "Bubble", de: "Blasendiagramm", ja: "バブルチャート" }, path: { en: "/bubble-chart-maker/" } },
+      { id: "pareto", label: { en: "Pareto Chart Maker" }, path: { en: "/pareto-chart-maker/" } },
+      { id: "tchart", label: { en: "T Chart Maker" }, path: { en: "/t-chart-maker/" } },
+      { id: "raci", label: { en: "RACI Chart Maker" }, path: { en: "/raci-chart-maker/" } },
+      { id: "comparison", label: { en: "Comparison Chart Maker" }, path: { en: "/comparison-chart-maker/" } },
+      { id: "orgchart", label: { en: "Org Chart Maker" }, path: { en: "/org-chart-maker/" } },
+      { id: "sipoc", label: { en: "SIPOC Diagram Maker" }, path: { en: "/sipoc-diagram-maker/" } },
     ],
   },
   {
@@ -65,9 +71,40 @@ const NAV = [
       { id: "histogram", label: { en: "Histogram", de: "Histogramm", ja: "ヒストグラム" }, path: { en: "/histogram-maker/" } },
       { id: "venn", label: { en: "Venn", de: "Venn", ja: "ベン図" }, path: { en: "/venn-diagram-maker/" } },
       { id: "word", label: { en: "Word Cloud", de: "Wortwolke", ja: "ワードクラウド" }, path: { en: "/word-cloud-generator/", de: "/de/wortwolke-erstellen/", ja: "/ja/word-cloud/" } },
+      { id: "gauge", label: { en: "Gauge Chart Maker" }, path: { en: "/gauge-chart-maker/" } },
+      { id: "runchart", label: { en: "Run Chart Maker" }, path: { en: "/run-chart-maker/" } },
     ],
   },
 ];
+
+const MORE_CHARTS = [
+  ["/pareto-chart-maker/", "Pareto Chart Maker"],
+  ["/t-chart-maker/", "T Chart Maker"],
+  ["/raci-chart-maker/", "RACI Chart Maker"],
+  ["/comparison-chart-maker/", "Comparison Chart Maker"],
+  ["/org-chart-maker/", "Org Chart Maker"],
+  ["/sipoc-diagram-maker/", "SIPOC Diagram Maker"],
+  ["/gauge-chart-maker/", "Gauge Chart Maker"],
+  ["/run-chart-maker/", "Run Chart Maker"],
+];
+
+const LASTMOD_NEW = "2027-01-02";
+const LASTMOD_TOUCHED = new Set([
+  "/",
+  "/bar-graph-maker/",
+  "/venn-diagram-maker/",
+  "/line-graph-maker/",
+  "/word-cloud-generator/",
+  "/histogram-maker/",
+  "/pareto-chart-maker/",
+  "/t-chart-maker/",
+  "/raci-chart-maker/",
+  "/comparison-chart-maker/",
+  "/gauge-chart-maker/",
+  "/run-chart-maker/",
+  "/org-chart-maker/",
+  "/sipoc-diagram-maker/",
+]);
 
 export function validateSiteUrl(raw) {
   let url;
@@ -133,6 +170,9 @@ function renderHeader(lang, page, currentPath) {
 }
 
 function renderLangs(page) {
+  if (page.batch1) {
+    return `<nav class="langs" aria-label="Language"><span aria-current="true">EN</span><span aria-hidden="true">·</span><a href="/de/" hreflang="de" lang="de" aria-label="Deutsch homepage">Deutsch</a><span aria-hidden="true">·</span><a href="/ja/" hreflang="ja" lang="ja" aria-label="日本語 homepage">日本語</a></nav>`;
+  }
   const members = page.tool ? groupFor(page) : [page];
   if (members.length < 2) {
     const code = page.lang === "de" ? "DE" : page.lang === "ja" ? "日本語" : "EN";
@@ -164,7 +204,17 @@ function jsonLd(page, origin) {
       priceCurrency: "USD",
     },
   };
-  return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
+  const app = `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
+  if (!page.batch1) return app;
+  const crumbs = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Chart & Word Cloud Maker", item: abs(origin, "/") },
+      { "@type": "ListItem", position: 2, name: page.h1 || page.title, item: abs(origin, page.path) },
+    ],
+  };
+  return `${app}\n<script type="application/ld+json">${JSON.stringify(crumbs).replace(/</g, "\\u003c")}</script>`;
 }
 
 function head(page, origin, noindex, extraHead = "") {
@@ -173,7 +223,9 @@ function head(page, origin, noindex, extraHead = "") {
   const image = abs(origin, `/og/${page.tool || "pie"}.png`);
   const members = page.tool ? groupFor(page) : [{ ...page, lang: page.lang || "en" }];
   const english = members.find((item) => item.lang === "en") || members[0];
-  const alternates = members.map((item) => `<link rel="alternate" hreflang="${item.lang}" href="${esc(abs(origin, item.path))}">`).join("");
+  const alternates = page.batch1
+    ? `<link rel="alternate" hreflang="en" href="${esc(abs(origin, page.path))}">`
+    : members.map((item) => `<link rel="alternate" hreflang="${item.lang}" href="${esc(abs(origin, item.path))}">`).join("");
   const robots = noindex ? `<meta name="robots" content="noindex">` : "";
   return `<!DOCTYPE html>
 <html lang="${esc(page.lang || "en")}">
@@ -216,13 +268,78 @@ function howIcons(sentences) {
   return sentences.map((sentence, index) => `<article>${marks[index]}<p>${esc(sentence)}</p></article>`).join("");
 }
 
+function batch1Html(page, origin, noindex) {
+  const related = page.related.map(([href, label]) => `<li><a href="${esc(href)}">${esc(label)}</a></li>`).join("");
+  const faq = page.faq.map(([q, a]) => `<article class="faq-item"><h3>${esc(q)}</h3><p>${esc(a)}</p></article>`).join("");
+  const formatRows = page.dataFormat.slice(1).map((row) => `<tr><th scope="row">${esc(row[0])}</th><td>${esc(row[1])}</td></tr>`).join("");
+  const prose = String(page.prose || "").split(/\n\n+/).map((para) => `<p>${esc(para)}</p>`).join("");
+  return `${head(page, origin, noindex, jsonLd(page, origin))}
+<body data-tool="${esc(page.tool)}" data-lang="en" data-locale="en">
+${renderHeader("en", page, page.path)}
+<main><div class="wrap">
+<h1>${esc(page.h1)}</h1>
+<p class="intro">${esc(page.intro)}</p>
+<div class="tool" id="tool">
+<p class="stay">Your numbers stay in this browser. Nothing is uploaded.</p>
+<p class="limits">${esc(page.limits)}</p>
+<div class="tool-grid">
+<div class="tool-input" id="tool-input"></div>
+<div class="tool-chart" id="tool-chart"></div>
+<div class="tool-actions" id="tool-actions"></div>
+<div class="tool-settings" id="tool-settings"></div>
+<div class="tool-table" id="tool-table"></div>
+</div>
+<div id="errors" aria-live="polite"></div>
+<p id="status" class="status" aria-live="polite"></p>
+<p class="files-note">Files are made in your browser and never uploaded.</p>
+<p class="settings-note">Your settings are saved on this device.</p>
+</div>
+<section class="static-preview" id="static-preview">
+<h2>Default preview</h2>
+<p>${esc(page.staticSummary)}</p>
+</section>
+${prose}
+<h2>Data format</h2>
+<table class="format-table"><caption>Columns and fields</caption><thead><tr><th scope="col">${esc(page.dataFormat[0][0])}</th><th scope="col">${esc(page.dataFormat[0][1])}</th></tr></thead><tbody>${formatRows}</tbody></table>
+<h2>Before and after</h2>
+<p class="example-mark">Example data</p>
+<div class="example-block">
+<figure><figcaption>${esc(page.beforeLabel)}</figcaption><pre>${esc(page.before)}</pre></figure>
+<figure><figcaption>${esc(page.afterLabel)}</figcaption><pre>${esc(page.after)}</pre></figure>
+</div>
+<h2>How to read this chart</h2>
+<p>${esc(page.how)}</p>
+<h2>Common data mistakes</h2>
+<p>${esc(page.mistakes)}</p>
+<h2>When to use it</h2>
+<p>${esc(page.when)}</p>
+<h2>FAQ</h2>
+<div class="faq faq-open">${faq}</div>
+<p class="sources">${esc(page.sources)}</p>
+<p class="disclaimer">This page draws the chart from the values you type. It is a small independent tool, not a substitute for a full review of your source data.</p>
+<h2>Related tools</h2>
+<nav class="related" aria-label="Related tools"><ul>${related}</ul></nav>
+</div></main>
+${footer("en")}
+<script type="module" src="/assets/ui/menu.js"></script>
+<script type="module" src="/assets/ui/boot.js"></script>
+</body>
+</html>`;
+}
+
 function toolHtml(page, origin, noindex) {
+  if (page.batch1) return batch1Html(page, origin, noindex);
   const copy = COPY[page.lang];
   const extra = page.extra
     ? `<p${page.tool === "box" ? ' id="method-note"' : ' class="r2-note"'}>${esc(page.extra)}</p>`
     : "";
   const related = page.related.map(([href, label]) => `<li><a href="${esc(href)}">${esc(label)}</a></li>`).join("");
+  const seeAlso = (page.seeAlso || []).map(([href, label]) => `<a href="${esc(href)}">${esc(label)}</a>`).join(", ");
   const faq = page.faq.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join("");
+  const homeMore = page.home && page.lang === "en"
+    ? `<h2>More charts</h2><nav class="more-charts" aria-label="More charts"><ul>${MORE_CHARTS.map(([href, label]) => `<li><a href="${esc(href)}">${esc(label)}</a></li>`).join("")}</ul></nav>`
+    : "";
+  const seeAlsoHtml = seeAlso ? `<p class="see-also">See also ${seeAlso}.</p>` : "";
   return `${head(page, origin, noindex, jsonLd(page, origin))}
 <body data-tool="${esc(page.tool)}" data-lang="${esc(page.lang)}" data-locale="${esc(page.locale)}">
 ${renderHeader(page.lang, page, page.path)}
@@ -256,6 +373,8 @@ ${extra}
 <div class="faq">${faq}</div>
 <h2>${esc(page.relatedTitle)}</h2>
 <nav class="related" aria-label="${esc(page.relatedTitle)}"><ul>${related}</ul></nav>
+${seeAlsoHtml}
+${homeMore}
 </div></main>
 ${footer(page.lang)}
 <script type="module" src="/assets/ui/menu.js"></script>
@@ -329,8 +448,12 @@ function sitemap(origin) {
     const page = byPath.get(href);
     const members = page ? groupFor(page) : [{ lang: "en", path: href }];
     const english = members.find((item) => item.lang === "en") || members[0];
-    const links = members.map((item) => `    <xhtml:link rel="alternate" hreflang="${item.lang}" href="${abs(origin, item.path)}"/>`).join("\n");
-    return `  <url>\n    <loc>${abs(origin, href)}</loc>\n${links}\n    <xhtml:link rel="alternate" hreflang="x-default" href="${abs(origin, english.path)}"/>\n  </url>`;
+    const lastmod = LASTMOD_TOUCHED.has(href) || page?.batch1 ? LASTMOD_NEW : "2026-12-06";
+    const links = page?.batch1
+      ? `    <xhtml:link rel="alternate" hreflang="en" href="${abs(origin, href)}"/>`
+      : members.map((item) => `    <xhtml:link rel="alternate" hreflang="${item.lang}" href="${abs(origin, item.path)}"/>`).join("\n");
+    const xdefault = page?.batch1 ? href : english.path;
+    return `  <url>\n    <loc>${abs(origin, href)}</loc>\n    <lastmod>${lastmod}</lastmod>\n${links}\n    <xhtml:link rel="alternate" hreflang="x-default" href="${abs(origin, xdefault)}"/>\n  </url>`;
   }).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${body}\n</urlset>\n`;
 }
@@ -394,8 +517,8 @@ export async function buildSite({ outDir, siteUrl, noindex = false } = {}) {
   writeFileSync(path.join(dest, "icons/icon-512.png"), iconPng(512));
   writeFileSync(path.join(dest, "icons/icon-maskable-512.png"), iconPng(512, true));
   mkdirSync(path.join(dest, "og"), { recursive: true });
-  for (const kind of ["pie", "bar", "line", "word", "venn", "scatter", "box", "histogram", "bubble"]) {
-    writeFileSync(path.join(dest, "og", `${kind}.png`), ogImage(kind));
+  for (const kind of ["pie", "bar", "line", "word", "venn", "scatter", "box", "histogram", "bubble", "pareto", "tchart", "raci", "comparison", "gauge", "runchart", "orgchart", "sipoc"]) {
+    writeFileSync(path.join(dest, "og", `${kind}.png`), ogImage(kind === "pareto" || kind === "runchart" ? "bar" : kind === "gauge" ? "pie" : kind === "orgchart" || kind === "sipoc" || kind === "tchart" || kind === "raci" || kind === "comparison" ? "bar" : kind));
   }
   return { outDir: dest, origin, noindex };
 }

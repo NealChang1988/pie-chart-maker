@@ -11,6 +11,14 @@ function expectDrawn(pathname) {
   if (pathname.includes("scatter")) return [".dot", 5];
   if (pathname.includes("box")) return [".box-body", 1];
   if (pathname.includes("histogram")) return [".hist-bar", 4];
+  if (pathname.includes("pareto")) return [".pareto-bar", 4];
+  if (pathname.includes("t-chart")) return [".t-mid", 1];
+  if (pathname.includes("raci")) return [".raci-flag", 0];
+  if (pathname.includes("comparison")) return [".compare-diff", 0];
+  if (pathname.includes("gauge")) return [".gauge-needle", 1];
+  if (pathname.includes("run-chart")) return [".run-point", 8];
+  if (pathname.includes("org-chart")) return [".org-node", 6];
+  if (pathname.includes("sipoc")) return [".sipoc-col", 5];
   return [".bubble", 3];
 }
 

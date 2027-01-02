@@ -34,7 +34,8 @@ test("built site matches the page, language, and file checklist", async () => {
     const html = fs.readFileSync(path.join(outDir, rel), "utf8");
     htmlByPath.set(page.path, html);
     assert.match(html, new RegExp(`<title>${page.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</title>`));
-    assert.match(html, new RegExp(`<h1>${page.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</h1>`));
+    const heading = page.h1 || page.title;
+    assert.match(html, new RegExp(`<h1>${heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</h1>`));
     assert.match(html, new RegExp(`property="og:title" content="${page.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"`));
     assert.match(html, new RegExp(`<html lang="${page.lang}">`));
     assert.match(html, /<meta name="viewport" content="width=device-width, initial-scale=1">/);
@@ -57,7 +58,7 @@ test("built site matches the page, language, and file checklist", async () => {
     for (const banned of BANNED) assert.equal(banned.test(text), false, `${page.path} ${banned}`);
     assert.equal(/<form[\s>]/i.test(html), false);
     const inlineScripts = [...html.matchAll(/<script(?![^>]*\ssrc=)([^>]*)>([\s\S]*?)<\/script>/gi)];
-    assert.equal(inlineScripts.length, 1, page.path);
+    assert.equal(inlineScripts.length, page.batch1 ? 2 : 1, page.path);
     assert.match(inlineScripts[0][1], /type="application\/ld\+json"/);
     assert.equal(/<script[^>]+src="https?:/i.test(html), false);
     assert.match(html, /<script src="\/assets\/analytics\.js"><\/script>/);
@@ -108,7 +109,7 @@ test("built site matches the page, language, and file checklist", async () => {
 
   const sitemap = fs.readFileSync(path.join(outDir, "sitemap.xml"), "utf8");
   const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
-  assert.equal(locs.length, 18);
+  assert.equal(locs.length, 26);
   assert.ok(locs.includes(`${origin}/`));
   assert.ok(locs.includes(`${origin}/about`));
   assert.ok(locs.includes(`${origin}/privacy`));
