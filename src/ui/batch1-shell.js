@@ -547,6 +547,11 @@ function label(text) {
   return span;
 }
 
+function trackAction(name) {
+  window.dataLayer = window.dataLayer || [];
+  window.dataLayer.push(["event", name]);
+}
+
 function bind(ui) {
   ui.input.oninput = (event) => onInput(ui, event);
   ui.input.onchange = (event) => {
@@ -563,6 +568,7 @@ function bind(ui) {
     } else onInput(ui, event);
   };
   ui.input.onclick = (event) => onClick(ui, event);
+  ui.chart.onclick = (event) => onClick(ui, event);
   ui.settings.oninput = () => {
     readSettings(ui);
     persist(ui);
@@ -575,9 +581,10 @@ function bind(ui) {
   };
   ui.actions.querySelector("#btn-copy-result").onclick = async () => {
     const view = evaluateBatch1(ui.tool, ui.state);
-    if (view.pauseExport || !view.copyText) return;
+    if (view.pauseExport || !view.copyText || (ui.tool === "gauge" && ui.hint)) return;
     try {
       await navigator.clipboard.writeText(view.copyText);
+      trackAction("copy_result");
       setStatus(ui, "Copied the result table.");
     } catch {
       setStatus(ui, "Copy failed. Select the table and copy it yourself.");
@@ -585,15 +592,17 @@ function bind(ui) {
   };
   ui.actions.querySelector("#btn-download-png").onclick = async () => {
     const view = evaluateBatch1(ui.tool, ui.state);
-    if (view.pauseExport) return;
+    if (view.pauseExport || (ui.tool === "gauge" && ui.hint)) return;
     const png = await chartPng(ui);
     downloadBlob(png, `${fileBase(ui)}.png`);
+    trackAction("download_png");
     setStatus(ui, "PNG downloaded.");
   };
   ui.actions.querySelector("#btn-download-svg").onclick = () => {
     const view = evaluateBatch1(ui.tool, ui.state);
-    if (view.pauseExport) return;
+    if (view.pauseExport || (ui.tool === "gauge" && ui.hint)) return;
     downloadBlob(new Blob([svgMarkup(ui)], { type: "image/svg+xml" }), `${fileBase(ui)}.svg`);
+    trackAction("download_svg");
     setStatus(ui, "SVG downloaded.");
   };
   ui.actions.querySelector("#btn-print").onclick = () => window.print();
@@ -775,6 +784,19 @@ function readSettings(ui) {
 }
 
 function onClick(ui, event) {
+  if (ui.tool === "orgchart" && event.target.closest?.(".org-node")) {
+    const node = event.target.closest(".org-node");
+    const id = node?.getAttribute("data-org-id");
+    if (id && node.getAttribute("data-org-parent") === "1") {
+      const set = new Set(ui.state.collapsed || []);
+      if (set.has(id)) set.delete(id);
+      else set.add(id);
+      ui.state.collapsed = [...set];
+      renderOutput(ui);
+      persist(ui);
+    }
+    return;
+  }
   const target = event.target.closest("button");
   if (!target) return;
   if (target.id === "btn-load-example") {
@@ -939,19 +961,6 @@ function onClick(ui, event) {
     applyZoom(ui);
     return;
   }
-  if (ui.tool === "orgchart" && event.target.closest(".org-node")) {
-    const svg = ui.chart.querySelector("svg");
-    const nodes = [...svg.querySelectorAll(".org-node")];
-    const index = nodes.indexOf(event.target.closest(".org-node"));
-    const id = ui.state.rows[index]?.[0];
-    if (!id) return;
-    const set = new Set(ui.state.collapsed || []);
-    if (set.has(id)) set.delete(id);
-    else set.add(id);
-    ui.state.collapsed = [...set];
-    renderOutput(ui);
-    persist(ui);
-  }
 }
 
 function moveIndexInPlace(list, from, to) {
@@ -1065,7 +1074,7 @@ function renderOutput(ui) {
     }
   }
   renderTable(ui, view);
-  const pause = !!view.pauseExport;
+  const pause = !!view.pauseExport || (ui.tool === "gauge" && !!ui.hint);
   for (const id of ["btn-copy-result", "btn-download-png", "btn-download-svg", "btn-send-result"]) {
     const node = document.getElementById(id);
     if (node) node.disabled = pause;

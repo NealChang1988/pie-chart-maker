@@ -339,10 +339,12 @@ function evalOrg(state) {
     pauseExport: pause,
     draw: (host) => {
       if (pause) return;
-      const drawn = computeOrgChart(rows, { collapsed: state.collapsed || [] });
+      const exporting = host?.dataset?.export === "1";
+      const collapsed = exporting && !state.settings.exportCollapsed ? [] : (state.collapsed || []);
+      const drawn = computeOrgChart(rows, { collapsed });
       drawBatch1("orgchart", host, {
         title: state.title, background: state.settings.background, settings: state.settings,
-        roots: drawn.roots, collapsed: state.collapsed || [], aria: `Org chart, ${drawn.nodes.length} roles`,
+        roots: drawn.roots, collapsed, aria: `Org chart, ${drawn.nodes.length} roles`,
       });
     },
   });

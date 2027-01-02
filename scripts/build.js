@@ -487,7 +487,7 @@ function manifest() {
 const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="#1F4E5F"/><path d="M16 16 L16 3 A13 13 0 0 1 28 20 Z" fill="#D4A84A"/><path d="M16 16 L28 20 A13 13 0 0 1 8 26 Z" fill="#B86A2A"/><path d="M16 16 L8 26 A13 13 0 0 1 16 3 Z" fill="#2F6F4E"/></svg>`;
 
 export async function buildSite({ outDir, siteUrl, noindex = false } = {}) {
-  const origin = validateSiteUrl(siteUrl);
+  const origin = validateSiteUrl(siteUrl || "https://chartandwordcloud.com");
   const dest = path.resolve(outDir);
   rmSync(dest, { recursive: true, force: true });
   mkdirSync(dest, { recursive: true });
@@ -529,7 +529,7 @@ function truthy(value) {
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
-  const siteUrl = process.env.SITE_URL || "http://127.0.0.1:8787";
-  if (!process.env.SITE_URL) console.warn("Warning: SITE_URL is not set. Using http://127.0.0.1:8787");
+  const siteUrl = process.env.SITE_URL || "https://chartandwordcloud.com";
+  if (!process.env.SITE_URL) console.warn("Warning: SITE_URL is not set. Using https://chartandwordcloud.com");
   await buildSite({ outDir: path.join(root, "dist"), siteUrl, noindex: truthy(process.env.NOINDEX || "") });
 }

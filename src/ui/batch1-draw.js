@@ -43,8 +43,9 @@ function charsForWidth(widthPx, size) {
   return Math.max(4, Math.floor(widthPx / (fontPx(size) * 0.66)));
 }
 
-function wrapWidth(value, widthPx, size) {
-  return wrapText(value, charsForWidth(widthPx, size));
+function wrapWidth(value, widthPx, size, factor = 0.66) {
+  const chars = Math.max(4, Math.floor(widthPx / (fontPx(size) * factor)));
+  return wrapText(value, chars);
 }
 
 function blockHeight(lines, size) {
@@ -195,17 +196,6 @@ export function drawPareto(host, model) {
     }
     const cy = plot.b - ((plot.b - plot.t) * bar.cumulative) / 100;
     points.push([cx, cy]);
-    const barTop = plot.b - h;
-    const onBar = cy >= barTop - 2;
-    const pctText = `${Math.round(bar.cumulative)}%`;
-    let labelX = Math.min(cx + 10, plot.r - 8 - pctText.length * fontPx(12) * 0.66);
-    let labelY = onBar ? Math.min(plot.b - 16, barTop + linePx(12) + 10) : cy - linePx(12) - 6;
-    labelY = Math.max(plot.t + linePx(12), labelY);
-    const pct = addText(svg, labelX, labelY, pctText, { size: 12, family, fill: "#9A4F22", anchor: "start" });
-    const box = pct.getBBox();
-    const halo = el("rect", { x: box.x - 2, y: box.y - 1, width: box.width + 4, height: box.height + 2, fill: "#ffffff" });
-    svg.insertBefore(halo, pct);
-    pct.dataset.paretoPct = "1";
   });
   if (points.length) {
     svg.append(el("polyline", {
@@ -217,6 +207,52 @@ export function drawPareto(host, model) {
     }));
     for (const [x, y] of points) svg.append(el("circle", { cx: x, cy: y, r: 4, fill: "#9A4F22" }));
   }
+  bars.forEach((bar, index) => {
+    const [cx, cy] = points[index];
+    const pctText = `${Math.round(bar.cumulative)}%`;
+    const labelX = Math.min(cx + 14, plot.r - 8 - pctText.length * fontPx(12) * 0.66);
+    let labelY = cy - linePx(12) - 10;
+    if (labelY < plot.t + linePx(12)) labelY = cy + linePx(12) + 12;
+    const pct = addText(svg, labelX, labelY, pctText, { size: 12, family, fill: "#9A4F22", anchor: "start" });
+    pct.dataset.paretoPct = "1";
+    const placeHalo = () => {
+      const box = pct.getBBox();
+      const halo = el("rect", {
+        class: "pareto-pct-halo",
+        x: box.x - 3,
+        y: box.y - 2,
+        width: box.width + 6,
+        height: box.height + 4,
+        fill: "#ffffff",
+      });
+      svg.insertBefore(halo, pct);
+      return halo;
+    };
+    let halo = placeHalo();
+    const hitsLine = () => {
+      const box = pct.getBBox();
+      return points.some(([x, y], pointIndex) => {
+        if (!pointIndex) return false;
+        const [x0, y0] = points[pointIndex - 1];
+        const steps = 8;
+        for (let step = 0; step <= steps; step += 1) {
+          const t = step / steps;
+          const px = x0 + (x - x0) * t;
+          const py = y0 + (y - y0) * t;
+          if (px >= box.x - 2 && px <= box.x + box.width + 2 && py >= box.y - 2 && py <= box.y + box.height + 2) return true;
+        }
+        return false;
+      });
+    };
+    let guard = 0;
+    while (hitsLine() && guard < 8) {
+      const nextY = Number(pct.getAttribute("y")) - (linePx(12) + 4);
+      pct.setAttribute("y", String(Math.max(plot.t + linePx(12), nextY)));
+      halo.remove();
+      halo = placeHalo();
+      guard += 1;
+    }
+  });
   if (model.settings.show80 !== false) {
     const y = plot.b - ((plot.b - plot.t) * 80) / 100;
     svg.append(el("line", {
@@ -541,7 +577,7 @@ export function drawRunChart(host, model) {
   if (runBg) runBg.setAttribute("height", String(height));
   const family = fontOf(model.settings);
   const head = heading(svg, model, width);
-  const edge = Math.max(90, longestWord * fontPx(12) * 0.45 + 16);
+  const edge = Math.max(150, longestWord * fontPx(12) * 0.45 + 16);
   const noteBand = linePx(12) * 3 + 36;
   const plot = { l: edge, t: head + 24 + linePx(13) * 2, r: width - edge, b: height - noteBand - labelH };
   const values = points.filter((point) => !point.missing).map((point) => point.value);
@@ -560,7 +596,6 @@ export function drawRunChart(host, model) {
       x1: xOf(from), y1: y, x2: xOf(to), y2: y,
       stroke: "#1F4E5F", "stroke-width": 1.5, "stroke-dasharray": "6 4",
     }));
-    addText(svg, plot.l + 8, y - linePx(12) - 6, `${label} ${center}`, { size: 12, family, anchor: "start", fill: "#1F4E5F" });
   }
   if (model.centerMode !== "off") {
     if (model.splitAt) {
@@ -605,6 +640,32 @@ export function drawRunChart(host, model) {
     }
   });
   flush();
+  if (model.centerMode !== "off") {
+    const centers = model.splitAt
+      ? [[model.firstCenter, model.centerMode], [model.secondCenter, model.centerMode]]
+      : [[model.overall, model.centerMode]];
+    centers.forEach(([center, label]) => {
+      if (!Number.isFinite(center)) return;
+      const y = yOf(center);
+      const centerLabel = addText(svg, Math.min(width - 8, plot.r + 8), y - linePx(12) - 8, `${label} ${center}`, {
+        size: 12, family, anchor: "start", fill: "#1F4E5F",
+      });
+      const centerBox = centerLabel.getBBox();
+      if (centerBox.x + centerBox.width > width - 4) {
+        centerLabel.setAttribute("x", String(width - 6));
+        centerLabel.setAttribute("text-anchor", "end");
+      }
+      const placed = centerLabel.getBBox();
+      svg.insertBefore(el("rect", {
+        class: "run-center-halo",
+        x: placed.x - 4,
+        y: placed.y - 2,
+        width: placed.width + 8,
+        height: placed.height + 4,
+        fill: "#ffffff",
+      }), centerLabel);
+    });
+  }
   if (model.unit) addText(svg, plot.r, plot.t - linePx(13) - 4, model.unit, { size: 13, family, anchor: "end" });
 }
 
@@ -621,7 +682,12 @@ function layoutOrg(roots, orientation, collapsed) {
       cursor += 1;
       const x = orientation === "lr" ? 80 + depth * gapX : 80 + pos * gapX;
       const y = orientation === "lr" ? 80 + pos * gapY : 90 + depth * gapY;
-      nodes.push({ ...node, x, y, hiddenKids: hidden && (node.children || []).length > 0 });
+      nodes.push({
+        ...node, x, y,
+        hiddenKids: hidden && (node.children || []).length > 0,
+        hiddenCount: hidden ? (node.children || []).length : 0,
+        hasKids: (node.children || []).length > 0,
+      });
       return { min: pos, max: pos, x, y };
     }
     const placed = kids.map((child) => walk(child, depth + 1));
@@ -630,7 +696,7 @@ function layoutOrg(roots, orientation, collapsed) {
     const mid = (min + max) / 2;
     const x = orientation === "lr" ? 80 + depth * gapX : 80 + mid * gapX;
     const y = orientation === "lr" ? 80 + mid * gapY : 90 + depth * gapY;
-    nodes.push({ ...node, x, y, hiddenKids: false });
+    nodes.push({ ...node, x, y, hiddenKids: false, hiddenCount: 0, hasKids: true });
     return { min, max, x, y };
   }
   roots.forEach((root) => {
@@ -689,9 +755,9 @@ export function drawOrgChart(host, model) {
       level.forEach((node) => {
         node.x = x;
         node.y = y;
-        y += node.boxH + 24;
+        y += node.boxH + 56;
       });
-      x += maxW + 48;
+      x += maxW + 88;
     }
   }
   const departments = [...new Set(placed.map((node) => node.department).filter(Boolean))];
@@ -716,11 +782,26 @@ export function drawOrgChart(host, model) {
     if (!node.reportsTo) continue;
     const parent = byId.get(node.reportsTo);
     if (!parent) continue;
-    svg.append(el("line", {
-      class: "org-link",
-      x1: parent.x + parent.boxW / 2, y1: parent.y + parent.boxH, x2: node.x + node.boxW / 2, y2: node.y,
-      stroke: "#1F4E5F", "stroke-width": 1.5,
-    }));
+    if (orientation === "lr") {
+      const x1 = parent.x + parent.boxW;
+      const y1 = parent.y + parent.boxH / 2;
+      const x2 = node.x;
+      const y2 = node.y + node.boxH / 2;
+      const mid = (x1 + x2) / 2;
+      svg.append(el("polyline", {
+        class: "org-link",
+        fill: "none",
+        points: `${x1},${y1} ${mid},${y1} ${mid},${y2} ${x2},${y2}`,
+        stroke: "#1F4E5F",
+        "stroke-width": 2,
+      }));
+    } else {
+      svg.append(el("line", {
+        class: "org-link",
+        x1: parent.x + parent.boxW / 2, y1: parent.y + parent.boxH, x2: node.x + node.boxW / 2, y2: node.y,
+        stroke: "#1F4E5F", "stroke-width": 1.5,
+      }));
+    }
   }
   placed.forEach((node, index) => {
     const deptIndex = node.department ? Math.max(0, departments.indexOf(node.department)) : index;
@@ -728,14 +809,19 @@ export function drawOrgChart(host, model) {
     const lines = node.lines;
     const boxW = node.boxW;
     const boxH = node.boxH;
-    svg.append(el("rect", {
+    const group = el("g", {
       class: "org-node",
+      "data-org-id": node.id,
+      "data-org-parent": node.hasKids ? "1" : "0",
+    });
+    group.append(el("rect", {
       x: node.x, y: node.y, width: boxW, height: boxH, rx: 8,
       fill: color, stroke: "#1B1A17", "stroke-width": 1,
     }));
-    addText(svg, node.x + boxW / 2, node.y + 12 + fontPx(13) / 2, lines, { size: 13, family, fill: textOn(color), lineHeight: linePx(13) });
-    addText(svg, node.x + boxW / 2, node.y + boxH - 10 - fontPx(12) / 2, `ID ${node.id}`, { size: 12, family, fill: textOn(color) });
-    if (node.hiddenKids) addText(svg, node.x + boxW / 2, node.y + boxH + 14, "Collapsed", { size: 12, family, fill: "#9A4F22" });
+    svg.append(group);
+    addText(group, node.x + boxW / 2, node.y + 12 + fontPx(13) / 2, lines, { size: 13, family, fill: textOn(color), lineHeight: linePx(13) });
+    addText(group, node.x + boxW / 2, node.y + boxH - 10 - fontPx(12) / 2, `ID ${node.id}`, { size: 12, family, fill: textOn(color) });
+    if (node.hiddenKids) addText(group, node.x + boxW - 14, node.y + 16, `+${node.hiddenCount}`, { size: 13, family, fill: textOn(color), anchor: "end" });
   });
   if (model.settings.legend !== false) {
     departments.forEach((name, index) => {
@@ -755,7 +841,7 @@ export function drawSipoc(host, model) {
   const names = ["Suppliers", "Inputs", "Process", "Outputs", "Customers"];
   const displayW = Number(host?.dataset?.cssWidth) || host?.clientWidth || 800;
   const stacked = displayW < 520;
-  const colW = stacked ? 760 : 280;
+  const colW = stacked ? 760 : 340;
   const gap = 36;
   const width = stacked ? 800 : 40 + names.length * colW + (names.length - 1) * gap + 48;
   const items = names.map((name) => (name === "Process" ? model.process : model.columns?.[name]) || []);
@@ -764,9 +850,9 @@ export function drawSipoc(host, model) {
   const head = heading(svg, model, width);
   const titleNode = svg.querySelector("text.chart-title");
   const titleBottom = titleNode ? titleNode.getBBox().y + titleNode.getBBox().height : head;
-  const inner = (colW - 36) * 0.78;
-  const wrapped = items.map((list) => list.map((item) => wrapWidth(item, inner, 13)));
-  const defs = names.map((name) => (model.showDefinitions ? wrapWidth(model.definitions?.[name] || "", inner, 12) : []));
+  const inner = (colW - 28);
+  const wrapped = items.map((list) => list.map((item) => wrapWidth(item, inner * 0.92, 13)));
+  const defs = names.map((name) => (model.showDefinitions ? wrapWidth(model.definitions?.[name] || "", colW - 28, 12, 0.48) : []));
   const startText = `${model.start ? `Start: ${model.start}` : ""}${model.start && model.end ? "   " : ""}${model.end ? `End: ${model.end}` : ""}`;
   const startLines = startText ? wrapWidth(startText, (width - 64) * 0.78, 13) : [];
   let colTop = titleBottom + 20;

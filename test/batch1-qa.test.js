@@ -375,3 +375,221 @@ test("Clear after paste, full save restore, and SVG bounds on Batch 1 pages", as
   });
   if (run?.skipped) return;
 });
+
+test("plain build defaults canonical, og:url, and sitemap to the public origin", async () => {
+  const outDir = await mkdtemp(path.join(os.tmpdir(), "origin-"));
+  await buildSite({ outDir, noindex: false });
+  const sitemap = fs.readFileSync(path.join(outDir, "sitemap.xml"), "utf8");
+  const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
+  assert.equal(locs.length, 26);
+  for (const loc of locs) assert.match(loc, /^https:\/\/chartandwordcloud\.com\//);
+  const html = fs.readFileSync(path.join(outDir, "pareto-chart-maker", "index.html"), "utf8");
+  assert.match(html, /rel="canonical" href="https:\/\/chartandwordcloud\.com\/pareto-chart-maker\/"/);
+  assert.match(html, /property="og:url" content="https:\/\/chartandwordcloud\.com\/pareto-chart-maker\/"/);
+  const hits = [];
+  const walk = (dir) => {
+    for (const name of fs.readdirSync(dir)) {
+      const full = path.join(dir, name);
+      if (fs.statSync(full).isDirectory()) walk(full);
+      else if (/\.(html|xml|txt|js|css|webmanifest)$/.test(name) && fs.readFileSync(full, "utf8").includes("127.0.0.1")) hits.push(full);
+    }
+  };
+  walk(outDir);
+  assert.deepEqual(hits, []);
+  await rm(outDir, { recursive: true, force: true });
+});
+
+test("QA polish: collapse, labels, GA4 actions, columns, and gauge export lock", async () => {
+  const run = await withBrowser(async ({ origin, page }) => {
+    const overlaps = (a, b) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+
+    await page.setViewport(1280, 800);
+    await page.goto(`${origin}/org-chart-maker/`);
+    const clickOrg = async (name) => {
+      await page.evaluate(`(() => {
+        const node = [...document.querySelectorAll(".org-node")].find((item) => item.textContent.includes(${JSON.stringify(name)}));
+        node.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      })()`);
+      await sleep(80);
+    };
+    await clickOrg("Operations Lead");
+    const collapsed = await page.evaluate(`(() => ({
+      text: document.querySelector("#chart-canvas").textContent,
+      badge: [...document.querySelectorAll(".org-node")].find((item) => item.textContent.includes("Operations Lead"))?.textContent || "",
+    }))()`);
+    assert.equal(collapsed.text.includes("Scheduler"), false);
+    assert.equal(collapsed.text.includes("Analyst"), false);
+    assert.match(collapsed.badge, /\+2/);
+    const exported = await page.evaluate(`(async () => {
+      const blobs = [];
+      const orig = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = (blob) => { blobs.push(blob); return orig(blob); };
+      document.querySelector("#btn-download-svg").click();
+      const text = blobs[0] ? await blobs[0].text() : "";
+      return text;
+    })()`);
+    for (const role of ["Director", "Operations", "Sales Lead", "Scheduler", "Analyst", "Account Rep"]) {
+      assert.match(exported, new RegExp(role));
+    }
+    assert.equal((exported.match(/data-org-id=/g) || []).length, 6);
+    await clickOrg("Operations Lead");
+    assert.equal(await page.evaluate(`document.querySelector("#chart-canvas").textContent.includes("Scheduler")`), true);
+
+    await page.setViewport(375, 812);
+    await page.goto(`${origin}/org-chart-maker/`);
+    await clickOrg("Operations Lead");
+    assert.equal(await page.evaluate(`document.querySelector("#chart-canvas").textContent.includes("Scheduler")`), false);
+    await clickOrg("Operations Lead");
+    await page.evaluate(`(() => {
+      const select = document.querySelector("#set-orient");
+      select.value = "lr";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await sleep(120);
+    const lr = await page.evaluate(`(() => {
+      const nodes = [...document.querySelectorAll(".org-node rect")].map((node) => node.getBoundingClientRect());
+      let minGap = Infinity;
+      for (let i = 0; i < nodes.length; i += 1) {
+        for (let j = i + 1; j < nodes.length; j += 1) {
+          const a = nodes[i];
+          const b = nodes[j];
+          const gapY = Math.max(0, Math.max(a.top, b.top) - Math.min(a.bottom, b.bottom));
+          const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+          if (overlapX > 8) minGap = Math.min(minGap, gapY);
+        }
+      }
+      const links = [...document.querySelectorAll(".org-link")];
+      return { page: document.documentElement.scrollWidth, minGap, links: links.length };
+    })()`);
+    assert.ok(lr.page <= 375, String(lr.page));
+    assert.ok(lr.minGap >= 8, String(lr.minGap));
+    assert.ok(lr.links >= 5);
+
+    await page.goto(`${origin}/run-chart-maker/`);
+    await page.evaluate(`(() => {
+      const box = document.querySelector("#chk-values");
+      box.checked = true;
+      box.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await sleep(120);
+    const runLabels = await page.evaluate(`(() => {
+      const texts = [...document.querySelectorAll("#chart-canvas text")].map((node) => ({
+        text: node.textContent.trim(),
+        box: node.getBoundingClientRect(),
+      }));
+      const twelve = texts.find((item) => item.text === "12");
+      const median = texts.find((item) => item.text.startsWith("median"));
+      return { page: document.documentElement.scrollWidth, twelve: twelve?.box, median: median?.box, medianText: median?.text };
+    })()`);
+    assert.ok(runLabels.page <= 375, String(runLabels.page));
+    assert.ok(runLabels.twelve && runLabels.median, JSON.stringify(runLabels));
+    assert.equal(overlaps(runLabels.twelve, runLabels.median), false);
+
+    await page.goto(`${origin}/comparison-chart-maker/`);
+    const cols = await page.evaluate(`(() => {
+      const headers = [...document.querySelectorAll("table.editor thead th")].slice(1);
+      return {
+        page: document.documentElement.scrollWidth,
+        widths: headers.map((node) => node.getBoundingClientRect().width),
+      };
+    })()`);
+    assert.ok(cols.page <= 375, String(cols.page));
+    for (const width of cols.widths) assert.ok(width <= 220, String(width));
+
+    await page.goto(`${origin}/gauge-chart-maker/`);
+    await page.evaluate(`(() => {
+      const area = document.querySelector("#paste-area");
+      area.value = "abc";
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    await sleep(80);
+    const locked = await page.evaluate(`(() => ({
+      hint: document.body.innerText.includes("Paste gauge values"),
+      png: document.querySelector("#btn-download-png").disabled,
+      svg: document.querySelector("#btn-download-svg").disabled,
+      copy: document.querySelector("#btn-copy-result").disabled,
+    }))()`);
+    assert.equal(locked.hint, true);
+    assert.equal(locked.png, true);
+    assert.equal(locked.svg, true);
+    assert.equal(locked.copy, true);
+    await page.evaluate(`(() => {
+      const area = document.querySelector("#paste-area");
+      area.value = "45, 0, 90, km";
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    await sleep(100);
+    const unlocked = await page.evaluate(`(() => ({
+      hint: document.body.innerText.includes("Paste gauge values"),
+      png: document.querySelector("#btn-download-png").disabled,
+      value: document.querySelector("#gauge-value").value,
+    }))()`);
+    assert.equal(unlocked.hint, false);
+    assert.equal(unlocked.png, false);
+    assert.equal(unlocked.value, "45");
+
+    await page.setViewport(1280, 800);
+    await page.goto(`${origin}/pareto-chart-maker/`);
+    const pareto = await page.evaluate(`(() => {
+      const line = document.querySelector(".pareto-line");
+      const pts = line.getAttribute("points").trim().split(/\\s+/).map((pair) => pair.split(",").map(Number));
+      const labels = [...document.querySelectorAll("[data-pareto-pct]")].map((node) => {
+        const box = node.getBBox();
+        return { text: node.textContent, box };
+      });
+      const hit = labels.filter((label) => {
+        for (let i = 1; i < pts.length; i += 1) {
+          const [x0, y0] = pts[i - 1];
+          const [x1, y1] = pts[i];
+          for (let step = 0; step <= 12; step += 1) {
+            const t = step / 12;
+            const x = x0 + (x1 - x0) * t;
+            const y = y0 + (y1 - y0) * t;
+            if (x >= label.box.x && x <= label.box.x + label.box.width && y >= label.box.y && y <= label.box.y + label.box.height) return true;
+          }
+        }
+        return false;
+      }).map((label) => label.text);
+      return { labels: labels.map((label) => label.text), hit };
+    })()`);
+    assert.deepEqual(pareto.labels, ["50%", "80%", "95%", "100%"]);
+    assert.deepEqual(pareto.hit, []);
+
+    await page.goto(`${origin}/sipoc-diagram-maker/`);
+    const sipoc = await page.evaluate(`(() => {
+      const nodes = [...document.querySelectorAll("#chart-canvas text")];
+      const def = nodes.find((node) => node.textContent.includes("People") && node.textContent.includes("provide"));
+      const lines = [...(def?.querySelectorAll("tspan") || [])].map((node) => node.textContent.trim()).filter(Boolean);
+      return lines.length ? lines : [def?.textContent || ""];
+    })()`);
+    assert.ok(sipoc.length >= 1);
+    const wordCounts = sipoc.map((line) => line.split(/\s+/).filter(Boolean).length);
+    assert.ok(wordCounts.filter((count) => count >= 2).length >= wordCounts.length - 1, sipoc.join(" | "));
+    assert.ok(wordCounts.every((count) => count <= 4), sipoc.join(" | "));
+    assert.ok(Math.max(...wordCounts) >= 2);
+
+    for (const href of PAGES) {
+      await page.goto(`${origin}${href}?utm_source=test&secret=abc#frag`);
+      await sleep(40);
+      const before = await page.evaluate(`(window.dataLayer || []).map((entry) => Array.from(entry))`);
+      const views = before.filter((entry) => entry[0] === "config" || entry[0] === "event" && entry[1] === "page_view");
+      assert.equal(before.filter((entry) => entry[0] === "config").length, 1, href);
+      assert.equal(JSON.stringify(before).includes("utm_source"), false, href);
+      assert.equal(JSON.stringify(before).includes("secret=abc"), false, href);
+      await page.evaluate(`(() => {
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => {} } });
+        document.querySelector("#btn-copy-result").click();
+      })()`);
+      await sleep(60);
+      await page.evaluate(`document.querySelector("#btn-download-svg").click()`);
+      await sleep(40);
+      const after = await page.evaluate(`(window.dataLayer || []).map((entry) => Array.from(entry).slice(0, 2))`);
+      assert.equal(after.some((entry) => entry[0] === "event" && entry[1] === "copy_result"), true, href);
+      assert.equal(after.some((entry) => entry[0] === "event" && entry[1] === "download_svg"), true, href);
+      assert.equal(after.filter((entry) => entry[0] === "config").length, 1, href);
+      assert.equal(JSON.stringify(after).includes("utm_source"), false, href);
+      void views;
+    }
+  });
+  if (run?.skipped) return;
+});
