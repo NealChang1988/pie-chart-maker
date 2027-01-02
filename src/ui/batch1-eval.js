@@ -2,7 +2,7 @@
  * Turn Batch 1 editor state into chart models, tables, and copy text.
  */
 
-import { parseNumber, formatNumber } from "../core/parse-numbers.js";
+import { parseNumber, formatNumber, normalizeNumberText } from "../core/parse-numbers.js";
 import { parseBlock } from "../core/parse-table.js";
 import { computePareto } from "../core/pareto.js";
 import { computeTChart } from "../core/tchart.js";
@@ -392,7 +392,7 @@ export function pasteBatch1(tool, text, state) {
   if (!rows.length) return { hint: "" };
   if (tool === "pareto") {
     if (rows[0] && /category|name/i.test(rows[0][0] || "") && /value|count/i.test(rows[0][1] || "")) rows = rows.slice(1);
-    return { rows: rows.map((row) => [row[0] ?? "", row[1] ?? ""]).slice(0, 50), hint: "" };
+    return { rows: rows.map((row) => [row[0] ?? "", row[1] ?? ""]), hint: "" };
   }
   if (tool === "tchart") {
     const width = Math.max(...rows.map((row) => row.length));
@@ -443,7 +443,7 @@ export function pasteBatch1(tool, text, state) {
   }
   if (tool === "runchart") {
     if (rows[0] && /period|week|time/i.test(rows[0][0] || "")) rows = rows.slice(1);
-    return { rows: rows.map((row) => [row[0] ?? "", row[1] ?? "", row[2] ?? ""]).slice(0, 200), hint: "" };
+    return { rows: rows.map((row) => [row[0] ?? "", row[1] ?? "", row[2] ?? ""]), hint: "" };
   }
   if (tool === "orgchart") {
     if (rows[0] && /^id$/i.test(rows[0][0] || "")) rows = rows.slice(1);
@@ -466,7 +466,7 @@ export function pasteBatch1(tool, text, state) {
 }
 
 function parseGaugePaste(text) {
-  const raw = String(text ?? "").trim();
+  const raw = normalizeNumberText(String(text ?? "").replace(/^\uFEFF/, "")).trim();
   if (!raw) return { hint: "" };
   const found = {};
   for (const line of raw.split(/\n/)) {

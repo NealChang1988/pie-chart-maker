@@ -63,16 +63,7 @@ function wrapText(value, maxChars) {
     if (next.length <= maxChars) current = next;
     else {
       if (current) lines.push(current);
-      if (word.length > maxChars) {
-        let i = 0;
-        while (i < word.length) {
-          let take = Math.min(Math.max(4, maxChars), word.length - i);
-          if (word.length - i - take === 1 && take > 2) take -= 1;
-          lines.push(word.slice(i, i + take));
-          i += take;
-        }
-        current = "";
-      } else current = word;
+      current = word;
     }
   }
   if (current) lines.push(current);
@@ -94,7 +85,7 @@ function addText(svg, x, y, value, opts = {}) {
   else {
     lines.forEach((line, index) => {
       const tspan = el("tspan", { x, dy: index === 0 ? 0 : (opts.lineHeight || linePx(opts.size || 14)) });
-      tspan.textContent = line;
+      tspan.textContent = index < lines.length - 1 ? `${line} ` : line;
       node.append(tspan);
     });
   }
@@ -103,7 +94,7 @@ function addText(svg, x, y, value, opts = {}) {
 }
 
 function startSvg(host, model, width, height) {
-  textScale = Math.min(2.8, readableScale(host, width));
+  textScale = readableScale(host, width);
   const svg = el("svg", {
     xmlns: NS,
     viewBox: `0 0 ${width} ${height}`,
@@ -129,17 +120,15 @@ function startSvg(host, model, width, height) {
 function heading(svg, model, width) {
   const family = fontOf(model.settings);
   if (!model.title) return 56;
-  const maxChars = charsForWidth(width - 48, 22);
-  const lines = wrapText(model.title, maxChars);
   const y = 22 * textScale + 16;
-  const node = addText(svg, width / 2, y, lines, { size: 22, family, lineHeight: 24 * textScale });
+  const node = addText(svg, width / 2, y, model.title, { size: 22, family, lineHeight: 24 * textScale });
   node.setAttribute("class", "chart-title");
   let used = node;
   const first = node.getBBox();
   if (first.x < 8 || first.x + first.width > width - 8) {
     node.remove();
-    const tighter = wrapText(model.title, Math.max(4, Math.floor(maxChars * 0.7)));
-    used = addText(svg, width / 2, y, tighter, { size: 18, family, lineHeight: 20 * textScale });
+    const lines = wrapText(model.title, charsForWidth(width - 48, 18));
+    used = addText(svg, width / 2, y, lines, { size: 18, family, lineHeight: 20 * textScale });
     used.setAttribute("class", "chart-title");
   }
   const box = used.getBBox();
@@ -152,16 +141,22 @@ export function drawPareto(host, model) {
   const svg = startSvg(host, model, width, 640);
   const family = fontOf(model.settings);
   const head = heading(svg, model, width);
-  const labelLines = bars.map((bar) => wrapWidth(bar.other ? "Other" : bar.name, 84, 12));
-  const labelH = Math.max(1, ...labelLines.map((lines) => lines.length)) * linePx(12);
-  const height = head + 520 + labelH;
+  const labelLines = bars.map((bar) => wrapWidth(bar.other ? "Other" : bar.name, 110, 12));
+  const rotate = !!model.settings.rotateLabels;
+  const longest = Math.max(1, ...labelLines.map((lines) => Math.max(...lines.map((line) => line.length))));
+  const labelH = rotate
+    ? Math.ceil(longest * fontPx(12) * 0.66 * 0.7) + 36
+    : Math.max(1, ...labelLines.map((lines) => lines.length)) * linePx(12);
+  const captionLines = wrapWidth("Bars show values. The line shows cumulative percent.", width - 48, 13);
+  const captionH = model.settings.legend === false ? 16 : blockHeight(captionLines, 13) + 28;
+  const height = head + 540 + labelH + captionH + (rotate ? 28 : 0);
   svg.setAttribute("height", String(height));
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   svg.setAttribute("data-draw-h", String(height));
   const paretoBg = svg.querySelector(".chart-bg");
   if (paretoBg) paretoBg.setAttribute("height", String(height));
   const axisBand = linePx(13) + linePx(12) + 28;
-  const plot = { l: 96, t: head + axisBand, r: width - 128, b: height - 70 - labelH };
+  const plot = { l: 96, t: head + axisBand, r: width - 128, b: height - captionH - 24 - labelH };
   const maxVal = Math.max(1, ...bars.map((bar) => bar.value));
   svg.append(el("line", { x1: plot.l, y1: plot.t, x2: plot.l, y2: plot.b, stroke: "#1B1A17", "stroke-width": 1.5 }));
   svg.append(el("line", { x1: plot.r, y1: plot.t, x2: plot.r, y2: plot.b, stroke: "#1B1A17", "stroke-width": 1.5 }));
@@ -189,10 +184,10 @@ export function drawPareto(host, model) {
     const valueY = Math.max(head + linePx(13) + linePx(12), plot.b - h - linePx(12) / 2 - 4);
     addText(svg, cx, valueY, String(bar.value), { size: 12, family });
     const label = labelLines[index];
-    if (model.settings.rotateLabels) {
-      addText(svg, cx, plot.b + 22, label, {
+    if (rotate) {
+      addText(svg, cx, plot.b + 18, label.join(" "), {
         size: 12, family, anchor: "end",
-        transform: `rotate(-40 ${cx} ${plot.b + 22})`,
+        transform: `rotate(-40 ${cx} ${plot.b + 18})`,
         lineHeight: linePx(12),
       });
     } else {
@@ -229,7 +224,19 @@ export function drawPareto(host, model) {
       x1: plot.l, y1: y, x2: plot.r, y2: y,
       stroke: "#1F4E5F", "stroke-width": 1.5, "stroke-dasharray": "6 4",
     }));
-    addText(svg, plot.l + 8, y - linePx(12), "80%", { size: 12, family, anchor: "start", fill: "#1F4E5F" });
+    const mark = addText(svg, plot.r - 10, y + linePx(12) + 8, "80%", { size: 12, family, anchor: "end", fill: "#1F4E5F" });
+    const markBox = mark.getBBox();
+    const badge = el("rect", {
+      class: "pareto-80-badge",
+      x: markBox.x - 4,
+      y: markBox.y - 2,
+      width: markBox.width + 8,
+      height: markBox.height + 4,
+      fill: "#ffffff",
+      stroke: "#1F4E5F",
+      "stroke-width": 1,
+    });
+    svg.insertBefore(badge, mark);
   }
   const pctNodes = [...svg.querySelectorAll("text")].filter((node) => node.dataset.paretoPct === "1");
   pctNodes.forEach((node, index) => {
@@ -246,7 +253,7 @@ export function drawPareto(host, model) {
     }
   });
   if (model.settings.legend !== false) {
-    addText(svg, width / 2, height - 28, wrapWidth("Bars show values. The line shows cumulative percent.", width - 48, 13), { size: 13, family, lineHeight: linePx(13) });
+    addText(svg, width / 2, height - captionH + fontPx(13) / 2 + 6, captionLines, { size: 13, family, lineHeight: linePx(13) });
   }
 }
 
@@ -302,27 +309,34 @@ export function drawTChart(host, model) {
 export function drawRaci(host, model) {
   const roles = model.visibleRoles || [];
   const rows = model.rows || [];
-  const colW = 120;
-  const width = Math.max(800, 240 + roles.length * colW);
+  const longestRole = Math.max(6, ...roles.map((role) => String(role.name || "").replace(/\s+/g, "").length));
+  const width = Math.max(980, 260 + roles.length * 190);
   const svg = startSvg(host, model, width, 220);
-  const taskLines = rows.map((row) => wrapWidth(row.task || "—", 170, 13));
-  const roleLines = roles.map((role) => wrapWidth(role.name, colW - 16, 13));
-  const rowHeights = taskLines.map((lines) => 20 + Math.max(1, lines.length) * linePx(13));
+  const colW = Math.max(150, (width - 280) / Math.max(roles.length, 1));
+  const taskCol = 230;
+  const taskLines = rows.map((row) => wrapWidth(row.task || "—", taskCol - 36, 13));
+  const roleLines = roles.map((role) => wrapWidth(role.name, colW - 24, 13));
+  const rowHeights = taskLines.map((lines) => 36 + Math.max(1, lines.length) * linePx(13) + linePx(16));
   const bodyH = rowHeights.reduce((sum, value) => sum + value, 0);
   const legend = wrapWidth("R = Responsible. A = Accountable. C = Consulted. I = Informed. A/R = both A and R.", width - 48, 13);
   const legendLines = model.settings.legend === false ? 0 : legend.length;
   const family = fontOf(model.settings);
-  const top = heading(svg, model, width) + 8;
-  const headerH = 16 + Math.max(1, ...roleLines.map((lines) => lines.length), 1) * linePx(13);
+  const top = heading(svg, model, width) + 20 * textScale;
+  const headerH = 36 + Math.max(2, ...roleLines.map((lines) => lines.length), 1) * linePx(14);
   const height = top + headerH + bodyH + (legendLines ? 28 + legendLines * linePx(13) : 24);
+  svg.setAttribute("width", String(width));
   svg.setAttribute("height", String(height));
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("data-draw-w", String(width));
   svg.setAttribute("data-draw-h", String(height));
   const raciBg = svg.querySelector(".chart-bg");
-  if (raciBg) raciBg.setAttribute("height", String(height));
+  if (raciBg) {
+    raciBg.setAttribute("width", String(width));
+    raciBg.setAttribute("height", String(height));
+  }
   addText(svg, 24, top + headerH / 2, "Task", { size: 14, family, anchor: "start", fill: "#1F4E5F" });
   roles.forEach((role, index) => {
-    addText(svg, 210 + index * colW + colW / 2, top + 8 + fontPx(13) / 2, roleLines[index], { size: 13, family, lineHeight: linePx(13) });
+    addText(svg, taskCol + index * colW + colW / 2, top + 12 + fontPx(13) / 2, roleLines[index], { size: 13, family, lineHeight: linePx(13) });
   });
   let cursor = top + headerH;
   rows.forEach((row, r) => {
@@ -339,7 +353,7 @@ export function drawRaci(host, model) {
     roles.forEach((role, c) => {
       const cell = row.cells[role.index];
       const label = cell?.value || "";
-      addText(svg, 210 + c * colW + colW / 2, y, label, { size: 16, family, fill: "#1B1A17" });
+      addText(svg, taskCol + c * colW + colW / 2, y, label, { size: 16, family, fill: "#1B1A17" });
     });
     if (row.flag) addText(svg, width - 20, y, row.flag, { size: 12, family, anchor: "end", fill: "#8E1B2C" });
     cursor += rowH;
@@ -487,20 +501,21 @@ export function drawGauge(host, model) {
 }
 
 function plotSpan(width, count) {
-  const left = 78;
+  const left = 120;
   const right = width - 120;
   return (right - left) / Math.max(count - 1, 1);
 }
 
 export function drawRunChart(host, model) {
   const points = model.points || [];
-  const width = Math.max(860, 180 + points.length * 92);
+  const longestWord = Math.max(4, ...points.map((point) => Math.max(0, ...String(point.period || "W").split(/\s+/).map((word) => word.length))));
+  const width = Math.max(1280, 320 + points.length * 160);
   const svg = startSvg(host, model, width, 560);
   const slot = Math.max(36, ((plotSpan(width, points.length)) - 6));
   const periodLines = points.map((point) => wrapWidth(point.period, slot * 0.78, 12));
   const rotatePeriods = false;
-  const labelH = Math.max(1, ...periodLines.map((lines) => lines.length)) * linePx(12) + 16;
-  const height = 560 + labelH;
+  const labelH = Math.max(1, ...periodLines.map((lines) => lines.length)) * linePx(12) * 2 + 28;
+  const height = 780 + labelH + linePx(12) * 4;
   svg.setAttribute("height", String(height));
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   svg.setAttribute("data-draw-h", String(height));
@@ -508,7 +523,9 @@ export function drawRunChart(host, model) {
   if (runBg) runBg.setAttribute("height", String(height));
   const family = fontOf(model.settings);
   const head = heading(svg, model, width);
-  const plot = { l: 78, t: head + 36, r: width - 120, b: height - 36 - labelH };
+  const edge = Math.max(90, longestWord * fontPx(12) * 0.45 + 16);
+  const noteBand = linePx(12) * 3 + 36;
+  const plot = { l: edge, t: head + 24 + linePx(13) * 2, r: width - edge, b: height - noteBand - labelH };
   const values = points.filter((point) => !point.missing).map((point) => point.value);
   const min = Math.min(0, ...values, model.overall ?? 0);
   const max = Math.max(1, ...values, model.overall ?? 1);
@@ -525,7 +542,7 @@ export function drawRunChart(host, model) {
       x1: xOf(from), y1: y, x2: xOf(to), y2: y,
       stroke: "#1F4E5F", "stroke-width": 1.5, "stroke-dasharray": "6 4",
     }));
-    addText(svg, Math.min(xOf(to) + 6, width - 16), y - 12, `${label} ${center}`, { size: 12, family, anchor: "end", fill: "#1F4E5F" });
+    addText(svg, plot.l + 8, y - linePx(12) - 6, `${label} ${center}`, { size: 12, family, anchor: "start", fill: "#1F4E5F" });
   }
   if (model.centerMode !== "off") {
     if (model.splitAt) {
@@ -554,7 +571,8 @@ export function drawRunChart(host, model) {
         transform: `rotate(-40 ${x} ${plot.b + 16})`,
       });
     } else {
-      addText(svg, x, plot.b + 14 + fontPx(12) / 2, periodLines[index], { size: 12, family, lineHeight: linePx(12) });
+      const rowShift = index % 2 === 1 ? Math.max(1, ...periodLines.map((lines) => lines.length)) * linePx(12) + 8 : 0;
+      addText(svg, x, plot.b + 14 + fontPx(12) / 2 + rowShift, periodLines[index], { size: 12, family, lineHeight: linePx(12) });
     }
     if (point.missing) {
       flush();
@@ -565,11 +583,11 @@ export function drawRunChart(host, model) {
     svg.append(el("circle", { class: "run-point", cx: x, cy: y, r: 5, fill: "#9A4F22" }));
     if (model.settings.showValues) addText(svg, x, y - 12, String(point.value), { size: 12, family });
     if (model.settings.showNotes !== false && point.note) {
-      addText(svg, x, y + linePx(12) + 8, wrapWidth(point.note, slot, 12), { size: 12, family, fill: "#1F4E5F", lineHeight: linePx(12) });
+      addText(svg, x, plot.b + labelH + linePx(12), wrapWidth(point.note, Math.max(slot, 90), 12), { size: 12, family, fill: "#1F4E5F", lineHeight: linePx(12) });
     }
   });
   flush();
-  if (model.unit) addText(svg, plot.l, plot.t - 14, model.unit, { size: 13, family, anchor: "start" });
+  if (model.unit) addText(svg, plot.r, plot.t - linePx(13) - 4, model.unit, { size: 13, family, anchor: "end" });
 }
 
 function layoutOrg(roots, orientation, collapsed) {
@@ -717,29 +735,65 @@ export function drawOrgChart(host, model) {
 
 export function drawSipoc(host, model) {
   const names = ["Suppliers", "Inputs", "Process", "Outputs", "Customers"];
-  const colW = 248;
+  const colW = 280;
   const gap = 36;
-  const width = 32 + names.length * colW + (names.length - 1) * gap + 16;
+  const width = 40 + names.length * colW + (names.length - 1) * gap + 48;
   const items = names.map((name) => (name === "Process" ? model.process : model.columns?.[name]) || []);
   const svg = startSvg(host, model, width, 360);
   const family = fontOf(model.settings);
   const head = heading(svg, model, width);
-  const inner = colW - 28;
+  const titleNode = svg.querySelector("text.chart-title");
+  const titleBottom = titleNode ? titleNode.getBBox().y + titleNode.getBBox().height : head;
+  const inner = (colW - 36) * 0.78;
   const wrapped = items.map((list) => list.map((item) => wrapWidth(item, inner, 13)));
   const defs = names.map((name) => (model.showDefinitions ? wrapWidth(model.definitions?.[name] || "", inner, 12) : []));
   const startText = `${model.start ? `Start: ${model.start}` : ""}${model.start && model.end ? "   " : ""}${model.end ? `End: ${model.end}` : ""}`;
-  const startLines = startText ? wrapWidth(startText, width - 48, 13) : [];
-  const startBlock = startLines.length ? blockHeight(startLines, 13) + 16 : 0;
-  const colTop = head + startBlock + 8;
-  const headerH = linePx(16) + 12;
-  const defH = model.showDefinitions ? Math.max(...defs.map((lines) => blockHeight(lines, 12))) + 12 : 8;
-  const itemGap = 10;
-  const itemHeights = wrapped.map((list) => list.map((lines) => blockHeight(lines, 13) + 16));
-  const colBottoms = itemHeights.map((heights) => {
-    const body = heights.length ? heights.reduce((sum, value) => sum + value, 0) + itemGap * (heights.length - 1) : linePx(13) + 16;
-    return colTop + headerH + defH + body + 16;
+  const startLines = startText ? wrapWidth(startText, (width - 64) * 0.78, 13) : [];
+  let colTop = titleBottom + 20;
+  if (startLines.length) {
+    const startNode = addText(svg, width / 2, titleBottom + 16 + fontPx(13), startLines, { size: 13, family, lineHeight: linePx(13), baseline: "alphabetic" });
+    colTop = startNode.getBBox().y + startNode.getBBox().height + 20;
+  }
+  const itemGap = 14;
+  const bottoms = [];
+  names.forEach((name, index) => {
+    const x = 16 + index * (colW + gap);
+    const header = addText(svg, x + colW / 2, colTop + 12 + fontPx(13), name, { size: 13, family, fill: "#1F4E5F", baseline: "alphabetic" });
+    let y = header.getBBox().y + header.getBBox().height + 16;
+    if (model.showDefinitions) {
+      const def = addText(svg, x + colW / 2, y + fontPx(12), defs[index], { size: 12, family, lineHeight: linePx(12), baseline: "alphabetic" });
+      y = def.getBBox().y + def.getBBox().height + 16;
+    }
+    const list = wrapped[index];
+    if (!list.length) {
+      const empty = addText(svg, x + colW / 2, y + fontPx(13), "Add items", { size: 13, family, fill: "#9A4F22", baseline: "alphabetic" });
+      y = empty.getBBox().y + empty.getBBox().height + 12;
+    }
+    list.forEach((lines) => {
+      const node = addText(svg, x + 14, y + fontPx(13), lines, { size: 13, family, anchor: "start", lineHeight: linePx(13), baseline: "alphabetic" });
+      y = node.getBBox().y + node.getBBox().height + itemGap;
+    });
+    bottoms.push(y + 12);
+    if (model.showArrows && index < names.length - 1) {
+      const ax = x + colW + 8;
+      const ay = colTop + 18;
+      svg.append(el("polygon", {
+        class: "sipoc-arrow",
+        points: `${ax},${ay} ${ax + 18},${ay + 8} ${ax},${ay + 16}`,
+        fill: "#9A4F22",
+      }));
+    }
   });
-  const height = Math.max(...colBottoms) + 24;
+  const height = Math.max(...bottoms) + 20;
+  names.forEach((name, index) => {
+    const x = 16 + index * (colW + gap);
+    const rect = el("rect", {
+      class: "sipoc-col",
+      x, y: colTop, width: colW, height: height - colTop - 16, rx: 8,
+      fill: "#F7F5F1", stroke: "#1F4E5F", "stroke-width": 1.5,
+    });
+    svg.insertBefore(rect, svg.querySelector("text"));
+  });
   svg.setAttribute("height", String(height));
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   svg.setAttribute("data-draw-w", String(width));
@@ -749,37 +803,6 @@ export function drawSipoc(host, model) {
     sipocBg.setAttribute("width", String(width));
     sipocBg.setAttribute("height", String(height));
   }
-  if (startLines.length) {
-    addText(svg, width / 2, head + 8 + fontPx(13) / 2, startLines, { size: 13, family, lineHeight: linePx(13) });
-  }
-  names.forEach((name, index) => {
-    const x = 16 + index * (colW + gap);
-    svg.append(el("rect", {
-      class: "sipoc-col",
-      x, y: colTop, width: colW, height: height - colTop - 16, rx: 8,
-      fill: "#F7F5F1", stroke: "#1F4E5F", "stroke-width": 1.5,
-    }));
-    addText(svg, x + colW / 2, colTop + 8 + fontPx(16) / 2, name, { size: 16, family, fill: "#1F4E5F" });
-    if (model.showDefinitions) {
-      addText(svg, x + colW / 2, colTop + headerH + fontPx(12) / 2, defs[index], { size: 12, family, lineHeight: linePx(12) });
-    }
-    const list = wrapped[index];
-    let y = colTop + headerH + defH;
-    if (!list.length) addText(svg, x + colW / 2, y + fontPx(13), "Add items", { size: 13, family, fill: "#9A4F22" });
-    list.forEach((lines, i) => {
-      addText(svg, x + 14, y + 8 + fontPx(13) / 2, lines, { size: 13, family, anchor: "start", lineHeight: linePx(13) });
-      y += itemHeights[index][i] + itemGap;
-    });
-    if (model.showArrows && index < names.length - 1) {
-      const ax = x + colW + 8;
-      const ay = colTop + headerH / 2 - 8;
-      svg.append(el("polygon", {
-        class: "sipoc-arrow",
-        points: `${ax},${ay} ${ax + 18},${ay + 8} ${ax},${ay + 16}`,
-        fill: "#9A4F22",
-      }));
-    }
-  });
 }
 
 export function drawBatch1(tool, host, model) {

@@ -158,6 +158,23 @@ test("sipoc numbering and empty columns", () => {
   assert.ok(empty.notes.some((note) => /Customers is empty/.test(note)));
 });
 
+test("pareto and run chart paste keep rows past the limit so evaluation can reject them", () => {
+  const pareto = pasteBatch1("pareto", Array.from({ length: 51 }, (_, i) => `Cat ${i + 1},${i + 1}`).join("\n"), {});
+  assert.equal(pareto.rows.length, 51);
+  const paretoView = evaluateBatch1("pareto", { title: "Over", rows: pareto.rows, settings: batch1Example("pareto").settings });
+  assert.equal(paretoView.pauseExport, true);
+  assert.match(paretoView.errors.join(" "), /50 categories/);
+  const run = pasteBatch1("runchart", Array.from({ length: 201 }, (_, i) => `P${i + 1},${i + 1},`).join("\n"), {});
+  assert.equal(run.rows.length, 201);
+  const runView = evaluateBatch1("runchart", { title: "Over", rows: run.rows, settings: batch1Example("runchart").settings });
+  assert.equal(runView.pauseExport, true);
+  assert.match(runView.errors.join(" "), /200 rows/);
+  const gauge = pasteBatch1("gauge", "７２，０，１００，boxes", {});
+  assert.equal(gauge.value, "72");
+  assert.equal(gauge.max, "100");
+  assert.equal(gauge.unit, "boxes");
+});
+
 test("gauge paste accepts a header row and rejects unrecognized text", () => {
   const headed = pasteBatch1("gauge", "value, min, max, unit\n45, 0, 90, km", {});
   assert.equal(headed.value, "45");

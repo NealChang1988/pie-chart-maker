@@ -314,26 +314,42 @@ details.more summary { min-height: 44px; display: flex; align-items: center; cur
   height: auto;
 }
 
+.editor-scroll table.editor input.cell,
+.editor-scroll table.editor input.header-cell {
+  width: 100%;
+  min-width: 7.5rem;
+  box-sizing: border-box;
+}
+
+body[data-tool="pareto"] .editor-scroll table.editor td:first-child input,
+body[data-tool="runchart"] .editor-scroll table.editor td:first-child input {
+  min-width: 9.5rem;
+}
+
+body[data-tool="orgchart"] .editor-scroll table.editor td:nth-child(2) input { min-width: 10rem; }
+body[data-tool="orgchart"] .editor-scroll table.editor td:nth-child(4) input { min-width: 8rem; }
+
 @media (max-width: 640px) {
-  .chart-scroll .chart-svg {
+  .chart-scroll {
+    overflow-x: auto;
+    max-width: 100%;
+  }
+  .chart-scroll .chart-svg,
+  .chart-scroll #chart-canvas {
+    display: block;
     width: 100%;
     min-width: 0;
     max-width: 100%;
+    height: auto;
   }
-  body[data-tool="sipoc"] .chart-scroll .chart-svg,
-  body[data-tool="orgchart"] .chart-scroll .chart-svg,
   body[data-tool="raci"] .chart-scroll .chart-svg,
-  body[data-tool="comparison"] .chart-scroll .chart-svg,
-  body[data-tool="runchart"] .chart-scroll .chart-svg,
-  body[data-tool="pareto"] .chart-scroll .chart-svg,
-  body[data-tool="sipoc"] #chart-canvas,
-  body[data-tool="orgchart"] #chart-canvas,
   body[data-tool="raci"] #chart-canvas,
+  body[data-tool="comparison"] .chart-scroll .chart-svg,
   body[data-tool="comparison"] #chart-canvas,
-  body[data-tool="runchart"] #chart-canvas,
-  body[data-tool="pareto"] #chart-canvas {
-    width: 640px;
-    min-width: 640px;
+  body[data-tool="sipoc"] .chart-scroll .chart-svg,
+  body[data-tool="sipoc"] #chart-canvas {
+    width: 980px;
+    min-width: 980px;
     max-width: none;
   }
   .compare-editor th:first-child,
@@ -355,6 +371,14 @@ details.more summary { min-height: 44px; display: flex; align-items: center; cur
       "input chart"
       "input table"
       "settings actions";
+  }
+  body[data-tool="pareto"] .tool-grid,
+  body[data-tool="tchart"] .tool-grid,
+  body[data-tool="raci"] .tool-grid,
+  body[data-tool="comparison"] .tool-grid,
+  body[data-tool="runchart"] .tool-grid,
+  body[data-tool="orgchart"] .tool-grid {
+    grid-template-columns: minmax(520px, 1.15fr) minmax(0, 1fr);
   }
 }
 

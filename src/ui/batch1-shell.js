@@ -629,6 +629,7 @@ function onInput(ui, event) {
   const oldMin = ui.state.min;
   const oldMax = ui.state.max;
   readDom(ui);
+  if (ui.tool === "gauge") ui.hint = "";
   if (ui.tool === "gauge" && (ui.state.min !== oldMin || ui.state.max !== oldMax)) {
     syncGaugeBands(ui, oldMin, oldMax);
     renderSettings(ui);

@@ -238,6 +238,76 @@ test("Clear after paste, full save restore, and SVG bounds on Batch 1 pages", as
       }
     }
 
+    await page.setViewport(375, 812);
+    for (const href of ["/pareto-chart-maker/", "/sipoc-diagram-maker/", "/run-chart-maker/", "/org-chart-maker/", "/raci-chart-maker/", "/comparison-chart-maker/"]) {
+      await page.goto(`${origin}${href}`);
+      await page.waitFor(`document.querySelector("svg.chart-svg")`);
+      const fit = await page.evaluate(`(() => {
+        const card = document.querySelector(".tool-chart").getBoundingClientRect();
+        const scroll = document.querySelector(".chart-scroll");
+        const svg = document.querySelector("svg.chart-svg").getBoundingClientRect();
+        const title = document.querySelector("text.chart-title");
+        return {
+          page: document.documentElement.scrollWidth,
+          clipped: svg.right > card.right + 2 && scroll.scrollWidth <= scroll.clientWidth + 1,
+          title: title.textContent,
+          midword: [...document.querySelectorAll("svg.chart-svg tspan")].some((node) => /^(n,|tor|ry)$/.test(node.textContent.trim())),
+        };
+      })()`);
+      assert.ok(fit.page <= 375, href);
+      assert.equal(fit.clipped, false, href);
+      assert.equal(fit.midword, false, href);
+    }
+
+    await page.setViewport(1280, 800);
+    await page.goto(`${origin}/org-chart-maker/`);
+    const dept = await page.evaluate(`(() => {
+      const card = document.querySelector(".tool-input").getBoundingClientRect();
+      const th = [...document.querySelectorAll("table.editor th")].find((node) => node.textContent === "Department");
+      return th.getBoundingClientRect().right <= card.right + 1;
+    })()`);
+    assert.equal(dept, true);
+
+    await page.goto(`${origin}/pareto-chart-maker/`);
+    await page.evaluate(`(() => {
+      const area = document.querySelector("#paste-area");
+      area.value = Array.from({ length: 51 }, (_, i) => "Cat " + (i + 1) + "," + (i + 1)).join("\\n");
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    await sleep(180);
+    const paretoOver = await page.evaluate(`(() => ({
+      rows: document.querySelectorAll("table.editor tbody tr").length,
+      text: document.body.innerText,
+      png: document.querySelector("#btn-download-png").disabled,
+      copy: document.querySelector("#btn-copy-result").disabled,
+    }))()`);
+    assert.equal(paretoOver.rows, 51);
+    assert.match(paretoOver.text, /50 categories/);
+    assert.equal(paretoOver.png, true);
+    assert.equal(paretoOver.copy, true);
+
+    await page.goto(`${origin}/gauge-chart-maker/`);
+    await page.evaluate(`(() => {
+      const area = document.querySelector("#paste-area");
+      area.value = "hello world";
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    await sleep(80);
+    await page.evaluate(`(() => {
+      const area = document.querySelector("#paste-area");
+      area.value = "７２，０，１００，boxes";
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    await sleep(120);
+    const gaugeWide = await page.evaluate(`(() => ({
+      value: document.querySelector("#gauge-value").value,
+      stale: document.body.innerText.includes("Paste gauge values"),
+      drawn: !!document.querySelector(".gauge-needle"),
+    }))()`);
+    assert.equal(gaugeWide.value, "72");
+    assert.equal(gaugeWide.stale, false);
+    assert.equal(gaugeWide.drawn, true);
+
     await page.setViewport(1280, 800);
     await page.goto(`${origin}/sipoc-diagram-maker/`);
     await page.evaluate(`document.querySelector("#btn-print")`);

@@ -38,7 +38,7 @@ export function computeRunChart(rows, options = {}) {
   const list = Array.isArray(rows) ? rows : [];
   const errors = [];
   if (list.length > RUN_MAX_ROWS) {
-    errors.push({ type: "limit", message: `Run charts can show ${RUN_MAX_ROWS} rows at most.` });
+    errors.push({ type: "limit", message: `Run charts can show ${RUN_MAX_ROWS} rows at most. Remove extra rows.` });
   }
   const points = list.map((row, index) => ({
     period: String(row?.period ?? "").trim() || `Point ${index + 1}`,
