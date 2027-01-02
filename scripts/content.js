@@ -1,5 +1,6 @@
 import { wordFrequencies } from "../src/core/wordcloud.js";
 import { wordExampleText } from "../src/ui/examples.js";
+import { BATCH1_PAGES } from "./content-batch1.js";
 
 function cloudAfter(lang) {
   return wordFrequencies(wordExampleText(lang), { lang, ignoreCommon: true }).words.slice(0, 6)
@@ -67,6 +68,10 @@ export const PAGES = [
       ["/histogram-maker/", "Histogram"],
       ["/scatter-plot-maker/", "Scatter"],
     ],
+    seeAlso: [
+      ["/pareto-chart-maker/", "Pareto Chart Maker"],
+      ["/gauge-chart-maker/", "Gauge Chart Maker"],
+    ],
   }),
   page({
     tool: "word", path: "/word-cloud-generator/", lang: "en", locale: "en", group: "word",
@@ -92,6 +97,10 @@ export const PAGES = [
       ["/histogram-maker/", "Histogram"],
       ["/bar-graph-maker/", "Bar"],
       ["/", "Pie"],
+    ],
+    seeAlso: [
+      ["/org-chart-maker/", "Org Chart Maker"],
+      ["/raci-chart-maker/", "RACI Chart Maker"],
     ],
   }),
   page({
@@ -119,6 +128,9 @@ export const PAGES = [
       ["/scatter-plot-maker/", "Scatter"],
       ["/ja/line-graph/", "折れ線グラフ"],
     ],
+    seeAlso: [
+      ["/run-chart-maker/", "Run Chart Maker"],
+    ],
   }),
   page({
     tool: "venn", path: "/venn-diagram-maker/", lang: "en", locale: "en", group: "venn",
@@ -144,6 +156,10 @@ export const PAGES = [
       ["/", "Pie"],
       ["/bar-graph-maker/", "Bar"],
       ["/word-cloud-generator/", "Word Cloud"],
+    ],
+    seeAlso: [
+      ["/t-chart-maker/", "T Chart Maker"],
+      ["/comparison-chart-maker/", "Comparison Chart Maker"],
     ],
   }),
   page({
@@ -223,6 +239,9 @@ export const PAGES = [
       ["/box-plot-maker/", "Box Plot"],
       ["/bar-graph-maker/", "Bar"],
       ["/word-cloud-generator/", "Word Cloud"],
+    ],
+    seeAlso: [
+      ["/sipoc-diagram-maker/", "SIPOC Diagram Maker"],
     ],
   }),
   page({
@@ -430,6 +449,7 @@ export const PAGES = [
       ["/ja/line-graph/", "折れ線グラフ"],
     ],
   }),
+  ...BATCH1_PAGES,
 ];
 
 function page(spec) {

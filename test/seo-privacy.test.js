@@ -147,8 +147,8 @@ test("built pages keep strict CSP, privacy disclosure, and WebApplication JSON-L
 
   const headers = fs.readFileSync(path.join(outDir, "_headers"), "utf8");
   assert.match(headers, /script-src 'self' https:\/\/www\.googletagmanager\.com/);
-  assert.match(headers, /connect-src https:\/\/www\.google-analytics\.com https:\/\/region1\.google-analytics\.com https:\/\/www\.googletagmanager\.com https:\/\/\*\.google-analytics\.com/);
-  assert.match(headers, /img-src 'self' data: blob: https:\/\/www\.google-analytics\.com https:\/\/region1\.google-analytics\.com https:\/\/www\.googletagmanager\.com https:\/\/\*\.google-analytics\.com/);
+  assert.match(headers, /connect-src https:\/\/www\.google-analytics\.com https:\/\/region1\.google-analytics\.com https:\/\/www\.googletagmanager\.com https:\/\/\*\.google-analytics\.com https:\/\/www\.google\.com/);
+  assert.match(headers, /img-src 'self' data: blob: https:\/\/www\.google-analytics\.com https:\/\/region1\.google-analytics\.com https:\/\/www\.googletagmanager\.com https:\/\/\*\.google-analytics\.com https:\/\/www\.google\.com/);
   assert.equal(/unsafe-inline/.test(headers), false);
   assert.equal(/unsafe-eval/.test(headers), false);
 
@@ -172,6 +172,11 @@ test("built pages keep strict CSP, privacy disclosure, and WebApplication JSON-L
     assert.ok(data, page.path);
     assert.equal(data["@context"], "https://schema.org");
     assert.equal(data["@type"], "WebApplication");
+    if (page.batch1) {
+      const blocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((match) => JSON.parse(match[1]));
+      assert.equal(blocks.length, 2, page.path);
+      assert.equal(blocks[1]["@type"], "BreadcrumbList");
+    }
     assert.equal(data.name, page.title);
     assert.equal(data.url, `${origin}${page.path === "/" ? "/" : page.path}`);
     assert.equal(data.description, page.description);

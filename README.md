@@ -20,7 +20,7 @@ Browser tests use headless Chrome (`CHROME_PATH`, or `/usr/bin/google-chrome`). 
 
 ## Build
 
-`SITE_URL` is the public origin with no path, query, or hash. If it is missing, the build warns and uses `http://127.0.0.1:8787`.
+`SITE_URL` is the public origin with no path, query, or hash. If it is missing, the build warns and uses `https://chartandwordcloud.com`.
 
 ```bash
 SITE_URL=https://example.com npm run build
