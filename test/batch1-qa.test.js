@@ -257,7 +257,35 @@ test("Clear after paste, full save restore, and SVG bounds on Batch 1 pages", as
       assert.ok(fit.page <= 375, href);
       assert.equal(fit.clipped, false, href);
       assert.equal(fit.midword, false, href);
+      const chartFit = await page.evaluate(`(() => {
+        const card = document.querySelector(".tool-chart").getBoundingClientRect();
+        const svg = document.querySelector("svg.chart-svg").getBoundingClientRect();
+        const title = document.querySelector("text.chart-title").getBoundingClientRect();
+        return svg.right <= card.right + 2 && title.right <= card.right + 2;
+      })()`);
+      assert.equal(chartFit, true, `${href} chart clipped`);
     }
+
+    await page.setViewport(1280, 800);
+    for (const [href, selector, min] of [
+      ["/raci-chart-maker/", "input[data-task=\"0\"]", 140],
+      ["/comparison-chart-maker/", "input[data-feature=\"1\"]", 165],
+    ]) {
+      await page.goto(`${origin}${href}`);
+      const box = await page.evaluate(`(() => {
+        const input = document.querySelector(${JSON.stringify(selector)});
+        return { width: input.getBoundingClientRect().width, fits: input.scrollWidth <= input.clientWidth + 1 };
+      })()`);
+      assert.ok(box.width >= min, `${href} ${box.width}`);
+      assert.equal(box.fits, true, href);
+    }
+    await page.goto(`${origin}/org-chart-maker/`);
+    const delFit = await page.evaluate(`(() => {
+      const card = document.querySelector(".tool-input").getBoundingClientRect();
+      const btn = document.querySelector(".btn-remove-row").getBoundingClientRect();
+      return btn.right <= card.right + 1;
+    })()`);
+    assert.equal(delFit, true);
 
     await page.setViewport(1280, 800);
     await page.goto(`${origin}/org-chart-maker/`);

@@ -328,6 +328,20 @@ body[data-tool="runchart"] .editor-scroll table.editor td:first-child input {
 
 body[data-tool="orgchart"] .editor-scroll table.editor td:nth-child(2) input { min-width: 10rem; }
 body[data-tool="orgchart"] .editor-scroll table.editor td:nth-child(4) input { min-width: 8rem; }
+body[data-tool="orgchart"] .editor-scroll table.editor td:last-child,
+body[data-tool="orgchart"] .editor-scroll table.editor th:last-child { min-width: 3.2rem; width: 3.2rem; }
+body[data-tool="orgchart"] .btn-remove-row { min-width: 44px; padding-left: 0.4rem; padding-right: 0.4rem; }
+
+body[data-tool="raci"] .editor-scroll table.editor td:first-child,
+body[data-tool="raci"] .editor-scroll table.editor th:first-child { min-width: 10.5rem; }
+body[data-tool="raci"] .editor-scroll table.editor td:first-child input { min-width: 10rem; }
+body[data-tool="raci"] .editor-scroll table.editor td:not(:first-child),
+body[data-tool="raci"] .editor-scroll table.editor th:not(:first-child) { min-width: 5.5rem; }
+body[data-tool="raci"] .editor-scroll table.editor input.header-cell { min-width: 5.5rem; }
+
+body[data-tool="comparison"] .editor-scroll table.editor td:first-child,
+body[data-tool="comparison"] .editor-scroll table.editor th:first-child { min-width: 12rem; }
+body[data-tool="comparison"] .editor-scroll table.editor td:first-child input { min-width: 11.5rem; }
 
 @media (max-width: 640px) {
   .chart-scroll {
@@ -341,16 +355,6 @@ body[data-tool="orgchart"] .editor-scroll table.editor td:nth-child(4) input { m
     min-width: 0;
     max-width: 100%;
     height: auto;
-  }
-  body[data-tool="raci"] .chart-scroll .chart-svg,
-  body[data-tool="raci"] #chart-canvas,
-  body[data-tool="comparison"] .chart-scroll .chart-svg,
-  body[data-tool="comparison"] #chart-canvas,
-  body[data-tool="sipoc"] .chart-scroll .chart-svg,
-  body[data-tool="sipoc"] #chart-canvas {
-    width: 980px;
-    min-width: 980px;
-    max-width: none;
   }
   .compare-editor th:first-child,
   .compare-editor td:first-child {
@@ -379,6 +383,11 @@ body[data-tool="orgchart"] .editor-scroll table.editor td:nth-child(4) input { m
   body[data-tool="runchart"] .tool-grid,
   body[data-tool="orgchart"] .tool-grid {
     grid-template-columns: minmax(520px, 1.15fr) minmax(0, 1fr);
+  }
+  body[data-tool="raci"] .tool-grid,
+  body[data-tool="comparison"] .tool-grid,
+  body[data-tool="orgchart"] .tool-grid {
+    grid-template-columns: minmax(640px, 1.35fr) minmax(0, 0.9fr);
   }
 }
 

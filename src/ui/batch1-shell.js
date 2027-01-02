@@ -246,7 +246,9 @@ function buildGrid(ui) {
       tr.append(td);
     });
     const td = document.createElement("td");
-    td.append(mini("btn-remove-row", "Remove", r));
+    const remove = mini("btn-remove-row", ui.tool === "orgchart" ? "Del" : "Remove", r);
+    if (ui.tool === "orgchart") remove.setAttribute("aria-label", "Remove");
+    td.append(remove);
     tr.append(td);
     tbody.append(tr);
   });

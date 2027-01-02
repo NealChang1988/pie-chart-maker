@@ -322,7 +322,10 @@ export function drawRaci(host, model) {
   const legendLines = model.settings.legend === false ? 0 : legend.length;
   const family = fontOf(model.settings);
   const top = heading(svg, model, width) + 20 * textScale;
-  const headerH = 36 + Math.max(2, ...roleLines.map((lines) => lines.length), 1) * linePx(14);
+  const narrowHost = typeof window !== "undefined" && window.innerWidth < 640;
+  let headerH = narrowHost
+    ? 24 + Math.max(...roles.map((role) => String(role.name || "").length), 4) * fontPx(13) * 1.15
+    : 36 + Math.max(2, ...roleLines.map((lines) => lines.length), 1) * linePx(14);
   const height = top + headerH + bodyH + (legendLines ? 28 + legendLines * linePx(13) : 24);
   svg.setAttribute("width", String(width));
   svg.setAttribute("height", String(height));
@@ -335,10 +338,25 @@ export function drawRaci(host, model) {
     raciBg.setAttribute("height", String(height));
   }
   addText(svg, 24, top + headerH / 2, "Task", { size: 14, family, anchor: "start", fill: "#1F4E5F" });
+  const narrow = typeof window !== "undefined" && window.innerWidth < 640;
+  let headerBottom = top + headerH;
   roles.forEach((role, index) => {
-    addText(svg, taskCol + index * colW + colW / 2, top + 12 + fontPx(13) / 2, roleLines[index], { size: 13, family, lineHeight: linePx(13) });
+    const x = taskCol + index * colW + colW / 2;
+    if (narrow) {
+      const node = addText(svg, x, top + 8, role.name, { size: 13, family, anchor: "start" });
+      node.setAttribute("writing-mode", "vertical-rl");
+      headerBottom = Math.max(headerBottom, node.getBBox().y + node.getBBox().height + 12);
+    } else {
+      addText(svg, x, top + 12 + fontPx(13) / 2, roleLines[index], { size: 13, family, lineHeight: linePx(13) });
+    }
   });
-  let cursor = top + headerH;
+  headerH = headerBottom - top;
+  let cursor = headerBottom;
+  const grownH = cursor + rowHeights.reduce((sum, value) => sum + value, 0) + (legendLines ? 28 + legendLines * linePx(13) : 24);
+  svg.setAttribute("height", String(grownH));
+  svg.setAttribute("viewBox", `0 0 ${width} ${grownH}`);
+  svg.setAttribute("data-draw-h", String(grownH));
+  if (raciBg) raciBg.setAttribute("height", String(grownH));
   rows.forEach((row, r) => {
     const rowH = rowHeights[r];
     const y = cursor + 10 + fontPx(13) / 2;
@@ -735,9 +753,11 @@ export function drawOrgChart(host, model) {
 
 export function drawSipoc(host, model) {
   const names = ["Suppliers", "Inputs", "Process", "Outputs", "Customers"];
-  const colW = 280;
+  const displayW = Number(host?.dataset?.cssWidth) || host?.clientWidth || 800;
+  const stacked = displayW < 520;
+  const colW = stacked ? 760 : 280;
   const gap = 36;
-  const width = 40 + names.length * colW + (names.length - 1) * gap + 48;
+  const width = stacked ? 800 : 40 + names.length * colW + (names.length - 1) * gap + 48;
   const items = names.map((name) => (name === "Process" ? model.process : model.columns?.[name]) || []);
   const svg = startSvg(host, model, width, 360);
   const family = fontOf(model.settings);
@@ -756,9 +776,13 @@ export function drawSipoc(host, model) {
   }
   const itemGap = 14;
   const bottoms = [];
+  const tops = [];
+  let stackY = colTop;
   names.forEach((name, index) => {
-    const x = 16 + index * (colW + gap);
-    const header = addText(svg, x + colW / 2, colTop + 12 + fontPx(13), name, { size: 13, family, fill: "#1F4E5F", baseline: "alphabetic" });
+    const x = stacked ? 20 : 16 + index * (colW + gap);
+    const blockTop = stacked ? stackY : colTop;
+    tops.push(blockTop);
+    const header = addText(svg, x + colW / 2, blockTop + 12 + fontPx(13), name, { size: 13, family, fill: "#1F4E5F", baseline: "alphabetic" });
     let y = header.getBBox().y + header.getBBox().height + 16;
     if (model.showDefinitions) {
       const def = addText(svg, x + colW / 2, y + fontPx(12), defs[index], { size: 12, family, lineHeight: linePx(12), baseline: "alphabetic" });
@@ -774,22 +798,25 @@ export function drawSipoc(host, model) {
       y = node.getBBox().y + node.getBBox().height + itemGap;
     });
     bottoms.push(y + 12);
+    if (stacked) stackY = y + 28;
     if (model.showArrows && index < names.length - 1) {
-      const ax = x + colW + 8;
-      const ay = colTop + 18;
+      const ax = stacked ? width / 2 - 8 : x + colW + 8;
+      const ay = stacked ? y + 4 : blockTop + 18;
       svg.append(el("polygon", {
         class: "sipoc-arrow",
-        points: `${ax},${ay} ${ax + 18},${ay + 8} ${ax},${ay + 16}`,
+        points: stacked
+          ? `${ax},${ay} ${ax + 16},${ay} ${ax + 8},${ay + 14}`
+          : `${ax},${ay} ${ax + 18},${ay + 8} ${ax},${ay + 16}`,
         fill: "#9A4F22",
       }));
     }
   });
   const height = Math.max(...bottoms) + 20;
   names.forEach((name, index) => {
-    const x = 16 + index * (colW + gap);
+    const x = stacked ? 20 : 16 + index * (colW + gap);
     const rect = el("rect", {
       class: "sipoc-col",
-      x, y: colTop, width: colW, height: height - colTop - 16, rx: 8,
+      x, y: tops[index], width: colW, height: bottoms[index] - tops[index], rx: 8,
       fill: "#F7F5F1", stroke: "#1F4E5F", "stroke-width": 1.5,
     });
     svg.insertBefore(rect, svg.querySelector("text"));
