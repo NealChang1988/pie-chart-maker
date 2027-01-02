@@ -263,6 +263,14 @@ body[data-tool="orgchart"] .editor-scroll table.editor th:nth-child(4) { min-wid
 
 .col-item input { flex: 1 1 12rem; min-width: 10rem; }
 
+@media (max-width: 640px) {
+  body[data-tool="tchart"] .editor-scroll .col-item input {
+    flex: 0 0 240px;
+    min-width: 240px;
+    width: 240px;
+  }
+}
+
 .static-preview {
   background: var(--card);
   border: 1px solid var(--line);
@@ -336,8 +344,8 @@ body[data-tool="raci"] .editor-scroll table.editor td:first-child,
 body[data-tool="raci"] .editor-scroll table.editor th:first-child { min-width: 10.5rem; }
 body[data-tool="raci"] .editor-scroll table.editor td:first-child input { min-width: 10rem; }
 body[data-tool="raci"] .editor-scroll table.editor td:not(:first-child),
-body[data-tool="raci"] .editor-scroll table.editor th:not(:first-child) { min-width: 5.5rem; }
-body[data-tool="raci"] .editor-scroll table.editor input.header-cell { min-width: 5.5rem; }
+body[data-tool="raci"] .editor-scroll table.editor th:not(:first-child) { min-width: 8rem; }
+body[data-tool="raci"] .editor-scroll table.editor input.header-cell { min-width: 7.75rem; }
 
 body[data-tool="comparison"] .editor-scroll table.editor td:first-child,
 body[data-tool="comparison"] .editor-scroll table.editor th:first-child { min-width: 12rem; }
