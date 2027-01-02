@@ -85,6 +85,9 @@ test("batch 1 pages have GEO sections, 800 words, backlinks, and 26 sitemap URLs
   assert.match(robots, /Allow: \//);
   const headers = fs.readFileSync(path.join(outDir, "_headers"), "utf8");
   assert.equal(/unsafe-inline/.test(headers), false);
+  const css = fs.readFileSync(path.join(outDir, "assets/styles.css"), "utf8");
+  assert.match(css, /\.chart-scroll \.chart-svg \{[^}]*width: 100%/);
+  assert.match(css, /@media print \{[\s\S]*\.chart-scroll \.chart-svg[\s\S]*min-width: 0 !important/);
 
   await rm(outDir, { recursive: true, force: true });
 });

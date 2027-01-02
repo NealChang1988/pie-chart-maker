@@ -9,7 +9,7 @@ import { computeRunChart, median } from "../src/core/runchart.js";
 import { computeOrgChart } from "../src/core/orgchart.js";
 import { computeSipoc } from "../src/core/sipoc.js";
 import { batch1Example } from "../src/ui/batch1-examples.js";
-import { evaluateBatch1 } from "../src/ui/batch1-eval.js";
+import { evaluateBatch1, pasteBatch1, rescaleGaugeBands } from "../src/ui/batch1-eval.js";
 
 test("pareto sorts, keeps ties, computes cumulative percent, and flags negatives", () => {
   const result = computePareto([
@@ -156,6 +156,23 @@ test("sipoc numbering and empty columns", () => {
   assert.equal(plain.process[0], "Receive order");
   const empty = computeSipoc({ ...sample.columns, Customers: [] });
   assert.ok(empty.notes.some((note) => /Customers is empty/.test(note)));
+});
+
+test("gauge paste accepts a header row and rejects unrecognized text", () => {
+  const headed = pasteBatch1("gauge", "value, min, max, unit\n45, 0, 90, km", {});
+  assert.equal(headed.value, "45");
+  assert.equal(headed.min, "0");
+  assert.equal(headed.max, "90");
+  assert.equal(headed.unit, "km");
+  const bad = pasteBatch1("gauge", "hello world", {});
+  assert.match(bad.hint, /Paste gauge values as value, min, max, unit/);
+  const bands = rescaleGaugeBands(
+    [{ from: 0, to: 50 }, { from: 50, to: 80 }, { from: 80, to: 100 }],
+    0, 100, 0, 90,
+  );
+  assert.equal(bands[0].from, 0);
+  assert.equal(bands[2].to, 90);
+  assert.equal(bands[1].from, bands[0].to);
 });
 
 test("evaluateBatch1 default examples produce copy text without NaN", () => {

@@ -59,11 +59,29 @@ test("Clear after paste, full save restore, and SVG bounds on Batch 1 pages", as
     await page.evaluate(`(() => {
       const area = document.querySelector("#paste-area");
       area.focus();
-      area.value = "not a gauge";
+      area.value = "hello world";
       area.dispatchEvent(new Event("input", { bubbles: true }));
     })()`);
     await sleep(60);
     assert.match(await page.evaluate(`document.body.innerText`), /Paste gauge values as value, min, max, unit/);
+    await page.evaluate(`(() => {
+      const area = document.querySelector("#paste-area");
+      area.value = "45, 0, 90, km";
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    await sleep(80);
+    const gaugePaste = await page.evaluate(`(() => ({
+      value: document.querySelector("#gauge-value").value,
+      max: document.querySelector("#gauge-max").value,
+      unit: document.querySelector("#gauge-unit").value,
+      text: document.body.innerText,
+      drawn: !!document.querySelector(".gauge-needle"),
+    }))()`);
+    assert.equal(gaugePaste.value, "45");
+    assert.equal(gaugePaste.max, "90");
+    assert.equal(gaugePaste.unit, "km");
+    assert.equal(/last range must end at the maximum/.test(gaugePaste.text), false);
+    assert.equal(gaugePaste.drawn, true);
     await page.evaluate(`(() => {
       const area = document.querySelector("#paste-area");
       area.value = "value: 64\\nmin: 0\\nmax: 80\\nunit: boxes";
@@ -95,10 +113,61 @@ test("Clear after paste, full save restore, and SVG bounds on Batch 1 pages", as
     const heads = await page.evaluate(`getComputedStyle(document.querySelector("table.editor thead")).display`);
     assert.notEqual(heads, "none");
 
+    await page.goto(`${origin}/comparison-chart-maker/`);
+    const rightBtn = await page.evaluate(`(() => {
+      const btn = document.querySelector(".btn-item-right");
+      const box = btn.getBoundingClientRect();
+      return { text: btn.textContent, width: box.width, wrap: getComputedStyle(btn).whiteSpace };
+    })()`);
+    assert.equal(rightBtn.text, "Right");
+    assert.ok(rightBtn.width >= 44, String(rightBtn.width));
+
+    await page.setViewport(1280, 800);
+    await page.goto(`${origin}/t-chart-maker/`);
+    await page.evaluate(`(() => {
+      const item = document.querySelector('input[data-side="left"][data-index="1"]');
+      item.value = "Flexible breaks and a much longer note that must wrap onto another line";
+      item.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    await sleep(120);
+    const tOverlap = await page.evaluate(`(() => {
+      const texts = [...document.querySelectorAll("svg.chart-svg text")].filter((node) => /Flexible|Quiet/.test(node.textContent));
+      if (texts.length < 2) return "missing";
+      const a = texts[0].getBBox();
+      const b = texts[1].getBBox();
+      const overlap = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+      return overlap > 1 ? "overlap" : "";
+    })()`);
+    assert.equal(tOverlap, "");
+
+    await page.goto(`${origin}/org-chart-maker/`);
+    const swatches = await page.evaluate(`document.querySelectorAll(".org-swatch").length`);
+    assert.ok(swatches >= 3, String(swatches));
+
+    await page.goto(`${origin}/run-chart-maker/`);
+    await page.evaluate(`(() => {
+      const cell = document.querySelector('input.cell[data-row="0"][data-col="0"]');
+      cell.value = "September packing window";
+      cell.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    await sleep(120);
+    const runLabel = await page.evaluate(`(() => {
+      const node = [...document.querySelectorAll("svg.chart-svg text")].find((item) => /September/.test(item.textContent));
+      if (!node) return "missing";
+      const lines = [...node.querySelectorAll("tspan")].map((item) => item.textContent);
+      if (lines.some((line) => line.length === 1)) return "char-wrap";
+      const svg = document.querySelector("svg.chart-svg");
+      const box = node.getBBox();
+      const vb = svg.viewBox.baseVal;
+      return box.y + box.height > vb.height + 1 ? "clip" : "";
+    })()`);
+    assert.equal(runLabel, "");
+
     for (const width of [375, 1280]) {
       await page.setViewport(width, width < 800 ? 812 : 800);
       for (const href of PAGES) {
         await page.goto(`${origin}${href}`);
+        await page.waitFor(`document.querySelector("svg.chart-svg")`);
         const info = await page.evaluate(`(() => {
           const svg = document.querySelector("svg.chart-svg");
           const vb = svg.viewBox.baseVal;
@@ -119,8 +188,28 @@ test("Clear after paste, full save restore, and SVG bounds on Batch 1 pages", as
         assert.ok(info.scroll <= info.vw + 1, `${href} ${width} page scroll`);
         assert.equal(info.scrollBox, true, href);
         assert.deepEqual(info.problems, [], `${href} ${width} ${info.problems.join(" | ")}`);
+        if (width === 1280) {
+          const fit = await page.evaluate(`(() => {
+            const svg = document.querySelector("svg.chart-svg");
+            const card = document.querySelector(".tool-chart").getBoundingClientRect();
+            const box = svg.getBoundingClientRect();
+            return { svgRight: box.right, cardRight: card.right, width: box.width };
+          })()`);
+          assert.ok(fit.svgRight <= fit.cardRight + 2, `${href} svg ${fit.svgRight} card ${fit.cardRight}`);
+        }
       }
     }
+
+    await page.setViewport(1280, 800);
+    await page.goto(`${origin}/sipoc-diagram-maker/`);
+    await page.evaluate(`document.querySelector("#btn-print")`);
+    const printFit = await page.evaluate(`(() => {
+      const style = document.createElement("style");
+      style.textContent = "@media print { }";
+      const svg = document.querySelector(".chart-scroll .chart-svg");
+      return getComputedStyle(svg).minWidth;
+    })()`);
+    assert.ok(printFit === "0px" || printFit === "auto" || Number.parseFloat(printFit) < 700, printFit);
   });
   if (run?.skipped) return;
 });

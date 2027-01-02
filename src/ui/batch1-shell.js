@@ -9,7 +9,7 @@ import { transposeComparison, moveIndex } from "../core/comparison.js";
 import { SIPOC_COLUMNS } from "../core/sipoc.js";
 import { paletteColor } from "./palettes.js";
 import { batch1Defaults, batch1Example, emptyBatch1 } from "./batch1-examples.js";
-import { evaluateBatch1, pasteBatch1 } from "./batch1-eval.js";
+import { evaluateBatch1, pasteBatch1, rescaleGaugeBands } from "./batch1-eval.js";
 
 const SETTINGS_KEY = "chartword.settings.v1";
 const DATA_KEY = "chartword.data.v1";
@@ -105,6 +105,7 @@ export function mountBatch1() {
     const savedData = readJson(DATA_KEY)?.[tool];
     if (savedData) ui.state = { ...ui.state, ...savedData, settings: { ...ui.state.settings, ...(savedData.settings || {}) } };
   }
+  if (tool === "gauge") syncGaugeBands(ui, ui.state.settings.bands?.[0]?.from, ui.state.settings.bands?.at(-1)?.to);
   renderAll(ui);
   ui.hydrating = false;
 }
@@ -625,9 +626,24 @@ function onInput(ui, event) {
     applyPaste(ui, target.value);
     return;
   }
+  const oldMin = ui.state.min;
+  const oldMax = ui.state.max;
   readDom(ui);
+  if (ui.tool === "gauge" && (ui.state.min !== oldMin || ui.state.max !== oldMax)) {
+    syncGaugeBands(ui, oldMin, oldMax);
+    renderSettings(ui);
+  }
   persist(ui);
   schedule(ui);
+}
+
+function syncGaugeBands(ui, oldMin, oldMax) {
+  const bands = ui.state.settings.bands || [];
+  if (!bands.length) return;
+  const fromMin = oldMin ?? bands[0].from;
+  const fromMax = oldMax ?? bands[bands.length - 1].to;
+  if (String(fromMin) === String(ui.state.min) && String(fromMax) === String(ui.state.max)) return;
+  ui.state.settings.bands = rescaleGaugeBands(bands, fromMin, fromMax, ui.state.min, ui.state.max);
 }
 
 function readDom(ui) {
@@ -975,7 +991,14 @@ function applyPaste(ui, text) {
   }
   const next = { ...parsed };
   delete next.hint;
-  Object.assign(ui.state, next);
+  if (ui.tool === "gauge") {
+    const oldMin = ui.state.min;
+    const oldMax = ui.state.max;
+    Object.assign(ui.state, next);
+    if ((next.min != null && next.min !== oldMin) || (next.max != null && next.max !== oldMax)) {
+      ui.state.settings.bands = rescaleGaugeBands(ui.state.settings.bands, oldMin, oldMax, ui.state.min, ui.state.max);
+    }
+  } else Object.assign(ui.state, next);
   const editor = ui.input.querySelector(".editor-scroll, .two-col-editor, .sipoc-editor, #gauge-value")?.closest(".editor-scroll")
     || ui.input.querySelector(".editor-scroll, .two-col-editor, .sipoc-editor");
   const fresh = buildEditor(ui);
@@ -985,6 +1008,7 @@ function applyPaste(ui, text) {
     else ui.input.querySelector(".btn-row")?.before(fresh);
   } else if (editor) editor.replaceWith(fresh);
   persist(ui);
+  if (ui.tool === "gauge") renderSettings(ui);
   renderOutput(ui);
 }
 
@@ -1011,8 +1035,6 @@ function renderOutput(ui) {
   scroll.append(canvas);
   ui.chart.replaceChildren(scroll);
   if (!view.pauseExport) view.draw(canvas);
-  const drawn = canvas.querySelector("svg.chart-svg");
-  if (drawn) drawn.style.minWidth = `${drawn.getAttribute("width") || 640}px`;
   applyZoom(ui);
   const notes = document.createElement("div");
   notes.className = "notes";

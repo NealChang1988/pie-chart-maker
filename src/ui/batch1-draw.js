@@ -27,6 +27,10 @@ function fontOf(settings) {
   return FONT_STACKS[settings?.font] || FONT_STACKS.sans;
 }
 
+function fitChars(maxChars) {
+  return Math.max(8, Math.floor(maxChars / Math.max(textScale, 1)));
+}
+
 function wrapText(value, maxChars) {
   const text = String(value ?? "");
   if (text.length <= maxChars) return [text];
@@ -39,13 +43,19 @@ function wrapText(value, maxChars) {
     else {
       if (current) lines.push(current);
       if (word.length > maxChars) {
-        for (let i = 0; i < word.length; i += maxChars) lines.push(word.slice(i, i + maxChars));
+        const chunk = Math.max(8, maxChars);
+        for (let i = 0; i < word.length; i += chunk) lines.push(word.slice(i, i + chunk));
         current = "";
       } else current = word;
     }
   }
   if (current) lines.push(current);
-  return lines.length ? lines : [""];
+  const merged = [];
+  for (const line of lines) {
+    if (line.length === 1 && merged.length) merged[merged.length - 1] += line;
+    else merged.push(line);
+  }
+  return merged.length ? merged : [""];
 }
 
 function addText(svg, x, y, value, opts = {}) {
@@ -72,8 +82,7 @@ function addText(svg, x, y, value, opts = {}) {
 }
 
 function startSvg(host, model, width, height) {
-  textScale = 1;
-  void readableScale;
+  textScale = Math.min(2.8, readableScale(host, width));
   const svg = el("svg", {
     xmlns: NS,
     viewBox: `0 0 ${width} ${height}`,
@@ -198,26 +207,33 @@ export function drawTChart(host, model) {
   const right = model.right || [];
   const rows = Math.max(left.length, right.length, 1);
   const width = 800;
-  const rowH = 44;
-  const svg = startSvg(host, model, width, 160 + rows * rowH + 40);
+  const svg = startSvg(host, model, width, 220);
   const family = fontOf(model.settings);
   const top = heading(svg, model, width) + 12;
-  svg.setAttribute("height", String(top + 56 + rows * rowH + 24));
-  svg.setAttribute("viewBox", `0 0 ${width} ${top + 56 + rows * rowH + 24}`);
-  svg.setAttribute("data-draw-h", String(top + 56 + rows * rowH + 24));
+  const leftLines = Array.from({ length: rows }, (_, i) => wrapText(left[i] || "", fitChars(28)));
+  const rightLines = Array.from({ length: rows }, (_, i) => wrapText(right[i] || "", fitChars(24)));
+  const lineH = 16 * textScale;
+  const rowHeights = Array.from({ length: rows }, (_, i) => Math.max(36, 12 + Math.max(left[i] ? leftLines[i].length : 1, right[i] ? rightLines[i].length : 1) * lineH));
+  const bodyH = rowHeights.reduce((sum, value) => sum + value, 0);
+  const height = top + 48 + bodyH + 24;
+  svg.setAttribute("height", String(height));
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("data-draw-h", String(height));
   const bg = svg.querySelector(".chart-bg");
-  if (bg) bg.setAttribute("height", String(top + 56 + rows * rowH + 24));
+  if (bg) bg.setAttribute("height", String(height));
   const mid = width / 2;
   svg.append(el("line", { class: "t-top", x1: 40, y1: top, x2: width - 40, y2: top, stroke: "#1F4E5F", "stroke-width": 3 }));
-  svg.append(el("line", { class: "t-mid", x1: mid, y1: top, x2: mid, y2: top + 40 + rows * rowH, stroke: "#1F4E5F", "stroke-width": 3 }));
+  svg.append(el("line", { class: "t-mid", x1: mid, y1: top, x2: mid, y2: top + 40 + bodyH, stroke: "#1F4E5F", "stroke-width": 3 }));
   if (model.settings.lineStyle === "grid") {
     svg.append(el("rect", {
-      x: 40, y: top, width: width - 80, height: 40 + rows * rowH,
+      x: 40, y: top, width: width - 80, height: 40 + bodyH,
       fill: "none", stroke: "#1F4E5F", "stroke-width": 2,
     }));
-    for (let i = 0; i <= rows; i++) {
-      const y = top + 40 + i * rowH;
-      svg.append(el("line", { x1: 40, y1: y, x2: width - 40, y2: y, stroke: "#C8C2B6", "stroke-width": 1 }));
+    let gridY = top + 40;
+    svg.append(el("line", { x1: 40, y1: gridY, x2: width - 40, y2: gridY, stroke: "#C8C2B6", "stroke-width": 1 }));
+    for (const rowH of rowHeights) {
+      gridY += rowH;
+      svg.append(el("line", { x1: 40, y1: gridY, x2: width - 40, y2: gridY, stroke: "#C8C2B6", "stroke-width": 1 }));
     }
   }
   const anchor = model.settings.align === "center" ? "middle" : "start";
@@ -225,10 +241,12 @@ export function drawTChart(host, model) {
   const rightX = model.settings.align === "center" ? width * 0.75 : mid + 16;
   addText(svg, leftX, top + 24, model.leftHeader || "Left", { size: 16, family, anchor, fill: "#1F4E5F" });
   addText(svg, rightX, top + 24, model.rightHeader || "Right", { size: 16, family, anchor, fill: "#1F4E5F" });
+  let cursor = top + 48;
   for (let i = 0; i < rows; i++) {
-    const y = top + 56 + i * rowH;
-    if (left[i]) addText(svg, leftX, y, wrapText(left[i], 28), { size: 14, family, anchor, lineHeight: 16 });
-    if (right[i]) addText(svg, rightX, y, wrapText(right[i], 24), { size: 14, family, anchor, lineHeight: 16 });
+    const y = cursor + lineH / 2;
+    if (left[i]) addText(svg, leftX, y, leftLines[i], { size: 14, family, anchor, lineHeight: lineH });
+    if (right[i]) addText(svg, rightX, y, rightLines[i], { size: 14, family, anchor, lineHeight: lineH });
+    cursor += rowHeights[i];
   }
 }
 
@@ -237,12 +255,18 @@ export function drawRaci(host, model) {
   const rows = model.rows || [];
   const colW = 120;
   const width = Math.max(800, 240 + roles.length * colW);
-  const rowHeights = rows.map((row) => Math.max(52, 20 + wrapText(row.task || "—", 20).length * 16));
+  const svg = startSvg(host, model, width, 220);
+  const rowHeights = rows.map((row) => Math.max(52, 20 + wrapText(row.task || "—", fitChars(20)).length * 16 * textScale));
   const bodyH = rowHeights.reduce((sum, value) => sum + value, 0);
-  const height = 180 + bodyH + (model.settings.legend !== false ? 80 : 24);
-  const svg = startSvg(host, model, width, height);
+  const legendLines = model.settings.legend === false ? 0 : wrapText("R = Responsible. A = Accountable. C = Consulted. I = Informed. A/R = both A and R.", fitChars(36)).length;
   const family = fontOf(model.settings);
   const top = heading(svg, model, width) + 8;
+  const height = top + 44 + bodyH + (legendLines ? 40 + legendLines * 18 * textScale : 24);
+  svg.setAttribute("height", String(height));
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("data-draw-h", String(height));
+  const raciBg = svg.querySelector(".chart-bg");
+  if (raciBg) raciBg.setAttribute("height", String(height));
   addText(svg, 24, top + 18, "Task", { size: 14, family, anchor: "start", fill: "#1F4E5F" });
   roles.forEach((role, index) => {
     addText(svg, 210 + index * colW + colW / 2, top + 18, wrapText(role.name, 12), { size: 13, family, lineHeight: 14 });
@@ -258,7 +282,7 @@ export function drawRaci(host, model) {
         fill: "#fff6f7", stroke: "#8E1B2C", "stroke-width": 2,
       }));
     }
-    addText(svg, 24, y, wrapText(row.task || "—", 20), { size: 13, family, anchor: "start", lineHeight: 16 });
+    addText(svg, 24, y, wrapText(row.task || "—", fitChars(20)), { size: 13, family, anchor: "start", lineHeight: 16 * textScale });
     roles.forEach((role, c) => {
       const cell = row.cells[role.index];
       const label = cell?.value || "";
@@ -268,8 +292,8 @@ export function drawRaci(host, model) {
     cursor += rowH;
   });
   if (model.settings.legend !== false) {
-    addText(svg, width / 2, height - 40, wrapText("R = Responsible. A = Accountable. C = Consulted. I = Informed. A/R = both A and R.", 42), {
-      size: 13, family, lineHeight: 16,
+    addText(svg, width / 2, cursor + 28, wrapText("R = Responsible. A = Accountable. C = Consulted. I = Informed. A/R = both A and R.", fitChars(36)), {
+      size: 13, family, lineHeight: 16 * textScale,
     });
   }
 }
@@ -279,18 +303,32 @@ export function drawComparison(host, model) {
   const rows = model.rows || [];
   const colW = 150;
   const width = Math.max(800, 220 + items.length * colW);
-  const rowHeights = rows.map((row) => {
-    const lines = Math.max(
-      wrapText(row.feature || "—", 16).length,
-      ...row.display.map((cell) => wrapText(cell, 14).length),
-    );
-    return Math.max(52, 18 + lines * 16);
+  const svg = startSvg(host, model, width, 220);
+  const lineH = 16 * textScale;
+  const wrappedRows = rows.map((row) => ({
+    feature: wrapText(row.feature || "—", fitChars(16)),
+    display: row.display.map((cell) => wrapText(cell, fitChars(14))),
+  }));
+  const rowHeights = wrappedRows.map((row) => {
+    const lines = Math.max(row.feature.length, ...row.display.map((cell) => cell.length));
+    return Math.max(52, 18 + lines * lineH);
   });
   const bodyH = rowHeights.reduce((sum, value) => sum + value, 0);
   const height = 160 + bodyH + 24;
-  const svg = startSvg(host, model, width, height);
+  svg.setAttribute("height", String(height));
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("data-draw-h", String(height));
+  const bg = svg.querySelector(".chart-bg");
+  if (bg) bg.setAttribute("height", String(height));
   const family = fontOf(model.settings);
   const top = heading(svg, model, width) + 8;
+  const needH = top + 40 + bodyH + 24;
+  if (needH > height) {
+    svg.setAttribute("height", String(needH));
+    svg.setAttribute("viewBox", `0 0 ${width} ${needH}`);
+    svg.setAttribute("data-draw-h", String(needH));
+    if (bg) bg.setAttribute("height", String(needH));
+  }
   addText(svg, 24, top + 16, "Feature", { size: 14, family, anchor: "start", fill: "#1F4E5F" });
   items.forEach((item, index) => {
     addText(svg, 200 + index * colW + colW / 2, top + 16, wrapText(item, 14), { size: 14, family, lineHeight: 15 });
@@ -307,9 +345,9 @@ export function drawComparison(host, model) {
         fill: "#F7F5F1", stroke: "#9A4F22", "stroke-width": 2,
       }));
     }
-    addText(svg, 24, y, wrapText(row.feature || "—", 16), { size: 13, family, anchor: "start", lineHeight: 16 });
-    row.display.forEach((cell, c) => {
-      addText(svg, 200 + c * colW + colW / 2, y, wrapText(cell, 14), { size: 13, family, lineHeight: 16 });
+    addText(svg, 24, y, wrappedRows[r].feature, { size: 13, family, anchor: "start", lineHeight: lineH });
+    wrappedRows[r].display.forEach((cell, c) => {
+      addText(svg, 200 + c * colW + colW / 2, y, cell, { size: 13, family, lineHeight: lineH });
     });
     if (highlight) addText(svg, width - 18, y, "Differs", { size: 12, family, anchor: "end", fill: "#9A4F22" });
     cursor += rowH;
@@ -382,11 +420,18 @@ export function drawGauge(host, model) {
 export function drawRunChart(host, model) {
   const points = model.points || [];
   const width = Math.max(860, 160 + points.length * 78);
-  const height = 560;
-  const svg = startSvg(host, model, width, height);
+  const svg = startSvg(host, model, width, 560);
+  const periodLines = points.map((point) => wrapText(point.period, fitChars(12)));
+  const labelH = Math.max(1, ...periodLines.map((lines) => lines.length)) * 16 * textScale;
+  const height = 560 + labelH;
+  svg.setAttribute("height", String(height));
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("data-draw-h", String(height));
+  const runBg = svg.querySelector(".chart-bg");
+  if (runBg) runBg.setAttribute("height", String(height));
   const family = fontOf(model.settings);
   const head = heading(svg, model, width);
-  const plot = { l: 78, t: head + 28, r: width - 120, b: height - 120 };
+  const plot = { l: 78, t: head + 28, r: width - 120, b: height - 80 - labelH };
   const values = points.filter((point) => !point.missing).map((point) => point.value);
   const min = Math.min(0, ...values, model.overall ?? 0);
   const max = Math.max(1, ...values, model.overall ?? 1);
@@ -426,7 +471,7 @@ export function drawRunChart(host, model) {
   };
   points.forEach((point, index) => {
     const x = xOf(index);
-    addText(svg, x, plot.b + 24, wrapText(point.period, 8), { size: 12, family, lineHeight: 14 });
+    addText(svg, x, plot.b + 22, periodLines[index], { size: 12, family, lineHeight: 16 });
     if (point.missing) {
       flush();
       return;
@@ -445,8 +490,8 @@ export function drawRunChart(host, model) {
 
 function layoutOrg(roots, orientation, collapsed) {
   const nodes = [];
-  const gapX = orientation === "lr" ? 200 : 168;
-  const gapY = orientation === "lr" ? 92 : 128;
+  const gapX = orientation === "lr" ? 220 : 180;
+  const gapY = orientation === "lr" ? 110 : 148;
   let cursor = 0;
   function walk(node, depth) {
     const hidden = collapsed.has(node.id);
@@ -484,6 +529,24 @@ export function drawOrgChart(host, model) {
   const svg = startSvg(host, model, maxX, maxY);
   const family = fontOf(model.settings);
   heading(svg, model, maxX);
+  placed.forEach((node) => {
+    const lines = wrapText(node.name, fitChars(16));
+    node.lines = lines;
+    node.boxW = Math.max(150, 24 + Math.max(...lines.map((line) => line.length)) * 7 * textScale);
+    node.boxH = 28 + lines.length * 16 * textScale + 22;
+  });
+  const grownX = Math.max(maxX, ...placed.map((node) => node.x + node.boxW + 24));
+  const grownY = Math.max(maxY, ...placed.map((node) => node.y + node.boxH + 48)) + legendH;
+  svg.setAttribute("width", String(grownX));
+  svg.setAttribute("height", String(grownY));
+  svg.setAttribute("viewBox", `0 0 ${grownX} ${grownY}`);
+  svg.setAttribute("data-draw-w", String(grownX));
+  svg.setAttribute("data-draw-h", String(grownY));
+  const orgBg = svg.querySelector(".chart-bg");
+  if (orgBg) {
+    orgBg.setAttribute("width", String(grownX));
+    orgBg.setAttribute("height", String(grownY));
+  }
   const byId = new Map(placed.map((node) => [node.id, node]));
   for (const node of placed) {
     if (!node.reportsTo) continue;
@@ -491,27 +554,35 @@ export function drawOrgChart(host, model) {
     if (!parent) continue;
     svg.append(el("line", {
       class: "org-link",
-      x1: parent.x + 70, y1: parent.y + 64, x2: node.x + 70, y2: node.y,
+      x1: parent.x + parent.boxW / 2, y1: parent.y + parent.boxH, x2: node.x + node.boxW / 2, y2: node.y,
       stroke: "#1F4E5F", "stroke-width": 1.5,
     }));
   }
   placed.forEach((node, index) => {
     const color = node.department ? paletteColor(model.settings.palette, Math.abs(hash(node.department))) : paletteColor(model.settings.palette, index);
+    const lines = node.lines;
+    const boxW = node.boxW;
+    const boxH = node.boxH;
     svg.append(el("rect", {
       class: "org-node",
-      x: node.x, y: node.y, width: 140, height: 64, rx: 8,
+      x: node.x, y: node.y, width: boxW, height: boxH, rx: 8,
       fill: color, stroke: "#1B1A17", "stroke-width": 1,
     }));
-    addText(svg, node.x + 70, node.y + 24, wrapText(node.name, 16), { size: 13, family, fill: textOn(color), lineHeight: 15 });
-    addText(svg, node.x + 70, node.y + 48, `ID ${node.id}`, { size: 12, family, fill: textOn(color) });
-    if (node.hiddenKids) addText(svg, node.x + 70, node.y + 80, "Collapsed", { size: 12, family, fill: "#9A4F22" });
+    addText(svg, node.x + boxW / 2, node.y + 16 + (lines.length * 8 * textScale), lines, { size: 13, family, fill: textOn(color), lineHeight: 16 * textScale });
+    addText(svg, node.x + boxW / 2, node.y + boxH - 12, `ID ${node.id}`, { size: 12, family, fill: textOn(color) });
+    if (node.hiddenKids) addText(svg, node.x + boxW / 2, node.y + boxH + 14, "Collapsed", { size: 12, family, fill: "#9A4F22" });
   });
   if (model.settings.legend !== false) {
     const departments = [...new Set(placed.map((node) => node.department).filter(Boolean))];
     departments.forEach((name, index) => {
-      const x = 24 + (index % 4) * 180;
-      const y = maxY - 28 + Math.floor(index / 4) * 18;
-      addText(svg, x, y, name, { size: 12, family, anchor: "start" });
+      const x = 24 + (index % 3) * 200;
+      const y = grownY - 28 + Math.floor(index / 3) * 22;
+      const color = paletteColor(model.settings.palette, Math.abs(hash(name)));
+      svg.append(el("rect", {
+        class: "org-swatch",
+        x, y: y - 8, width: 16, height: 16, fill: color, stroke: "#1B1A17", "stroke-width": 1,
+      }));
+      addText(svg, x + 22, y, name, { size: 12, family, anchor: "start" });
     });
   }
 }
@@ -528,19 +599,24 @@ export function drawSipoc(host, model) {
   const colW = 220;
   const gap = 28;
   const items = names.map((name) => (name === "Process" ? model.process : model.columns?.[name]) || []);
-  const wrapped = items.map((list) => list.map((item) => wrapText(item, 22)));
-  const itemHeights = wrapped.map((list) => list.map((lines) => Math.max(36, 12 + lines.length * 16)));
-  const colBody = itemHeights.map((heights) => heights.reduce((sum, value) => sum + value, 0) || 36);
   const startY = (model.start || model.end ? 48 : 0);
-  const defH = model.showDefinitions ? 56 : 8;
-  const bodyH = Math.max(...colBody, 36);
-  const height = 120 + startY + 36 + defH + bodyH + 28;
-  const svg = startSvg(host, model, width, height);
+  const svg = startSvg(host, model, width, 360);
   const family = fontOf(model.settings);
+  const wrapped = items.map((list) => list.map((item) => wrapText(item, fitChars(22))));
+  const itemHeights = wrapped.map((list) => list.map((lines) => Math.max(36, 12 + lines.length * 16 * textScale)));
+  const colBody = itemHeights.map((heights) => heights.reduce((sum, value) => sum + value, 0) || 36);
+  const defH = model.showDefinitions ? 28 + 3 * 14 * textScale : 8;
+  const bodyH = Math.max(...colBody, 36);
   const head = heading(svg, model, width);
   const colTop = head + startY;
+  const height = colTop + 36 + defH + bodyH + 36;
+  svg.setAttribute("height", String(height));
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("data-draw-h", String(height));
+  const sipocBg = svg.querySelector(".chart-bg");
+  if (sipocBg) sipocBg.setAttribute("height", String(height));
   if (model.start || model.end) {
-    addText(svg, width / 2, head + 8, wrapText(`${model.start ? `Start: ${model.start}` : ""}${model.start && model.end ? "   " : ""}${model.end ? `End: ${model.end}` : ""}`, 56), { size: 13, family, lineHeight: 16 });
+    addText(svg, width / 2, head + 8, wrapText(`${model.start ? `Start: ${model.start}` : ""}${model.start && model.end ? "   " : ""}${model.end ? `End: ${model.end}` : ""}`, fitChars(56)), { size: 13, family, lineHeight: 16 * textScale });
   }
   names.forEach((name, index) => {
     const x = 24 + index * (colW + gap);
@@ -551,13 +627,13 @@ export function drawSipoc(host, model) {
     }));
     addText(svg, x + colW / 2, colTop + 22, name, { size: 16, family, fill: "#1F4E5F" });
     if (model.showDefinitions) {
-      addText(svg, x + colW / 2, colTop + 46, wrapText(model.definitions?.[name] || "", 24), { size: 12, family, lineHeight: 14 });
+      addText(svg, x + colW / 2, colTop + 46, wrapText(model.definitions?.[name] || "", fitChars(22)), { size: 12, family, lineHeight: 14 * textScale });
     }
     const list = wrapped[index];
     let y = colTop + 36 + defH;
     if (!list.length) addText(svg, x + colW / 2, y + 12, "Add items", { size: 13, family, fill: "#9A4F22" });
     list.forEach((lines, i) => {
-      addText(svg, x + 14, y + 14, lines, { size: 13, family, anchor: "start", lineHeight: 16 });
+      addText(svg, x + 14, y + 14, lines, { size: 13, family, anchor: "start", lineHeight: 16 * textScale });
       y += itemHeights[index][i];
     });
     if (model.showArrows && index < names.length - 1) {

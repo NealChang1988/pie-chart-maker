@@ -480,7 +480,10 @@ function parseGaugePaste(text) {
   if (found.value || found.min || found.max || found.unit || found.target) {
     return { ...found, hint: "" };
   }
-  const parts = raw.split(/[,\t]/).map((part) => part.trim()).filter(Boolean);
+  const lines = raw.split(/\n/).map((line) => line.trim()).filter(Boolean);
+  const header = lines[0] && /value/i.test(lines[0]) && /min/i.test(lines[0]) && /max/i.test(lines[0]);
+  const dataLine = header ? (lines[1] || "") : lines.join(",");
+  const parts = dataLine.split(/[,\t]/).map((part) => part.trim()).filter(Boolean);
   const numeric = (part) => part != null && /^[-+]?\d*\.?\d+$/.test(part);
   if (parts.length >= 1 && parts.length <= 5 && numeric(parts[0]) && (parts[1] == null || numeric(parts[1])) && (parts[2] == null || numeric(parts[2]))) {
     const next = { value: parts[0], hint: "" };
@@ -491,6 +494,23 @@ function parseGaugePaste(text) {
     return next;
   }
   return { hint: "Paste gauge values as value, min, max, unit or as lines like value: 72." };
+}
+
+export function rescaleGaugeBands(bands, oldMin, oldMax, newMin, newMax) {
+  const fromMin = Number(oldMin);
+  const fromMax = Number(oldMax);
+  const toMin = Number(newMin);
+  const toMax = Number(newMax);
+  if (![fromMin, fromMax, toMin, toMax].every(Number.isFinite) || !(fromMax > fromMin) || !(toMax > toMin)) {
+    return bands;
+  }
+  const spanFrom = fromMax - fromMin;
+  const spanTo = toMax - toMin;
+  return (bands || []).map((band, index, list) => {
+    const from = index === 0 ? toMin : toMin + ((Number(band.from) - fromMin) / spanFrom) * spanTo;
+    const to = index === list.length - 1 ? toMax : toMin + ((Number(band.to) - fromMin) / spanFrom) * spanTo;
+    return { ...band, from, to };
+  });
 }
 
 void FONT_STACKS;
