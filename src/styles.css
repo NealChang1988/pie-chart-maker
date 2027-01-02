@@ -324,10 +324,14 @@ details.more summary { min-height: 44px; display: flex; align-items: center; cur
   body[data-tool="orgchart"] .chart-scroll .chart-svg,
   body[data-tool="raci"] .chart-scroll .chart-svg,
   body[data-tool="comparison"] .chart-scroll .chart-svg,
+  body[data-tool="runchart"] .chart-scroll .chart-svg,
+  body[data-tool="pareto"] .chart-scroll .chart-svg,
   body[data-tool="sipoc"] #chart-canvas,
   body[data-tool="orgchart"] #chart-canvas,
   body[data-tool="raci"] #chart-canvas,
-  body[data-tool="comparison"] #chart-canvas {
+  body[data-tool="comparison"] #chart-canvas,
+  body[data-tool="runchart"] #chart-canvas,
+  body[data-tool="pareto"] #chart-canvas {
     width: 640px;
     min-width: 640px;
     max-width: none;

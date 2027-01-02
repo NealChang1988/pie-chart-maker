@@ -200,6 +200,44 @@ test("Clear after paste, full save restore, and SVG bounds on Batch 1 pages", as
       }
     }
 
+    const overlapCheck = `(() => {
+      const svg = document.querySelector("svg.chart-svg");
+      const nodes = [...svg.querySelectorAll("text")].filter((node) => node.textContent.trim());
+      const boxes = nodes.map((node) => ({ text: node.textContent.slice(0, 40), box: node.getBBox() }));
+      const hits = [];
+      for (let i = 0; i < boxes.length; i++) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          const a = boxes[i].box;
+          const b = boxes[j].box;
+          const iw = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+          const ih = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+          if (iw > 1 && ih > 1) hits.push(boxes[i].text + " / " + boxes[j].text);
+        }
+      }
+      return hits;
+    })()`;
+    const longEdits = {
+      "/pareto-chart-maker/": `(() => { const cell = document.querySelector('input.cell[data-row="0"][data-col="0"]'); cell.value = "Late delivery from the regional warehouse"; cell.dispatchEvent(new Event("input", { bubbles: true })); })()`,
+      "/t-chart-maker/": `(() => { const item = document.querySelector('input[data-side="left"][data-index="0"]'); item.value = "No commute and a much longer advantage that wraps"; item.dispatchEvent(new Event("input", { bubbles: true })); })()`,
+      "/raci-chart-maker/": `(() => { const cell = document.querySelector('input[data-task="0"]'); cell.value = "Book the community venue and confirm accessibility"; cell.dispatchEvent(new Event("input", { bubbles: true })); })()`,
+      "/comparison-chart-maker/": `(() => { const cell = document.querySelector('input[data-feature="0"]'); cell.value = "Typical weekday door to door duration"; cell.dispatchEvent(new Event("input", { bubbles: true })); })()`,
+      "/gauge-chart-maker/": `(() => { const unit = document.querySelector("#gauge-unit"); unit.value = "finished cartons"; unit.dispatchEvent(new Event("input", { bubbles: true })); })()`,
+      "/run-chart-maker/": `(() => { const cell = document.querySelector('input.cell[data-row="0"][data-col="0"]'); cell.value = "September packing window"; cell.dispatchEvent(new Event("input", { bubbles: true })); })()`,
+      "/org-chart-maker/": `(() => { const cell = document.querySelector('input.cell[data-row="0"][data-col="1"]'); cell.value = "Director of community operations"; cell.dispatchEvent(new Event("input", { bubbles: true })); })()`,
+      "/sipoc-diagram-maker/": `(() => { const cell = document.querySelector('input[data-side="Suppliers"][data-index="0"]'); cell.value = "Regional warehouse and packing partner"; cell.dispatchEvent(new Event("input", { bubbles: true })); })()`,
+    };
+    for (const width of [1280, 375]) {
+      await page.setViewport(width, width < 800 ? 812 : 800);
+      for (const href of PAGES) {
+        await page.goto(`${origin}${href}`);
+        await page.waitFor(`document.querySelector("svg.chart-svg")`);
+        assert.deepEqual(await page.evaluate(overlapCheck), [], `${href} ${width} default overlap`);
+        await page.evaluate(longEdits[href]);
+        await sleep(160);
+        assert.deepEqual(await page.evaluate(overlapCheck), [], `${href} ${width} long-label overlap`);
+      }
+    }
+
     await page.setViewport(1280, 800);
     await page.goto(`${origin}/sipoc-diagram-maker/`);
     await page.evaluate(`document.querySelector("#btn-print")`);
